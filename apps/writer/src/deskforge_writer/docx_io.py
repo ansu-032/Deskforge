@@ -10,7 +10,9 @@ from typing import Any
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
-from docx.shared import Pt, RGBColor
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Length, Pt, RGBColor
 from docx.text.paragraph import Paragraph
 
 _ALIGN_FROM_DOCX: dict[WD_ALIGN_PARAGRAPH, str] = {
@@ -34,13 +36,40 @@ _HEADING_LEVELS: dict[str, int] = {
     "Heading 3": 3,
 }
 
-_ORDERED_NUM_FMTS = {
-    "decimal",
-    "lowerLetter",
-    "upperLetter",
-    "lowerRoman",
-    "upperRoman",
+_ORDERED_NUMFMT_TO_STYLE: dict[str, str] = {
+    "decimal": "decimal",
+    "lowerLetter": "lower-alpha",
+    "upperLetter": "upper-alpha",
+    "lowerRoman": "lower-roman",
+    "upperRoman": "upper-roman",
 }
+
+_ORDERED_STYLE_TO_NUMFMT: dict[str, str] = {
+    v: k for k, v in _ORDERED_NUMFMT_TO_STYLE.items()
+}
+
+_BULLET_STYLE_TO_CHAR: dict[str, str] = {
+    "disc": "\u2022",
+    "circle": "\u25e6",
+    "square": "\u25aa",
+    "dash": "\u2013",
+}
+
+_BULLET_CHAR_TO_STYLE: dict[str, str] = {
+    "\u2022": "disc",
+    "o": "circle",
+    "\u25cb": "circle",
+    "\u25e6": "circle",
+    "\u25aa": "square",
+    "\u25a0": "square",
+    "\uf0a7": "square",
+    "-": "dash",
+    "\u2013": "dash",
+    "\u2014": "dash",
+}
+
+_CHECKBOX_UNCHECKED = "\u2610"
+_CHECKBOX_CHECKED = "\u2611"
 
 _HIGHLIGHT_TO_DOCX: dict[str, WD_COLOR_INDEX] = {
     "#fef08a": WD_COLOR_INDEX.YELLOW,
@@ -158,22 +187,23 @@ def _extract_inline_nodes(paragraph: Paragraph) -> list[dict[str, Any]]:
     return nodes
 
 
-def _detect_list_kind(doc: Any, paragraph: Paragraph) -> str | None:
-    """Detect whether a paragraph is a bullet or ordered list item."""
+def _detect_list_info(doc: Any, paragraph: Paragraph) -> tuple[str, str] | None:
+    """Detect list kind and style: ('bullet', bulletStyle) or ('ordered', numberStyle)."""
     style_name = paragraph.style.name if paragraph.style and paragraph.style.name else ""
-    if style_name.startswith("List Bullet"):
-        return "bullet"
-    if style_name.startswith("List Number"):
-        return "ordered"
-
     p_pr = paragraph._p.pPr
-    if p_pr is None or p_pr.numPr is None:
+    num_pr = p_pr.numPr if p_pr is not None else None
+
+    if num_pr is None:
+        if style_name.startswith("List Bullet"):
+            return ("bullet", "disc")
+        if style_name.startswith("List Number"):
+            return ("ordered", "decimal")
         return None
 
-    num_id_el = p_pr.numPr.numId
-    ilvl_el = p_pr.numPr.ilvl
+    num_id_el = num_pr.numId
+    ilvl_el = num_pr.ilvl
     if num_id_el is None:
-        return "bullet"
+        return ("bullet", "disc")
 
     num_id = str(num_id_el.val)
     ilvl = str(ilvl_el.val) if ilvl_el is not None else "0"
@@ -181,33 +211,116 @@ def _detect_list_kind(doc: Any, paragraph: Paragraph) -> str | None:
     try:
         numbering_elm = doc.part.numbering_part.numbering_definitions._numbering
         abstract_id = None
-        for num in numbering_elm.findall("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}num"):
-            if num.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numId") == num_id:
-                abs_ref = num.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}abstractNumId")
+        for num in numbering_elm.findall(qn("w:num")):
+            if num.get(qn("w:numId")) == num_id:
+                abs_ref = num.find(qn("w:abstractNumId"))
                 if abs_ref is not None:
-                    abstract_id = abs_ref.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val")
+                    abstract_id = abs_ref.get(qn("w:val"))
                 break
         if abstract_id is not None:
-            for abs_num in numbering_elm.findall(
-                "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}abstractNum"
-            ):
-                if abs_num.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}abstractNumId") == abstract_id:
-                    for lvl in abs_num.findall("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}lvl"):
-                        if lvl.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ilvl") == ilvl:
-                            num_fmt = lvl.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numFmt")
-                            if num_fmt is not None:
-                                fmt_val = num_fmt.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val")
-                                return "ordered" if fmt_val in _ORDERED_NUM_FMTS else "bullet"
+            for abs_num in numbering_elm.findall(qn("w:abstractNum")):
+                if abs_num.get(qn("w:abstractNumId")) == abstract_id:
+                    for lvl in abs_num.findall(qn("w:lvl")):
+                        if lvl.get(qn("w:ilvl")) == ilvl:
+                            num_fmt = lvl.find(qn("w:numFmt"))
+                            fmt_val = num_fmt.get(qn("w:val")) if num_fmt is not None else None
+                            if fmt_val in _ORDERED_NUMFMT_TO_STYLE:
+                                return ("ordered", _ORDERED_NUMFMT_TO_STYLE[fmt_val])
+                            lvl_text = lvl.find(qn("w:lvlText"))
+                            txt_val = lvl_text.get(qn("w:val")) if lvl_text is not None else ""
+                            return ("bullet", _BULLET_CHAR_TO_STYLE.get(txt_val or "", "disc"))
     except Exception:
-        return "bullet"
+        return ("bullet", "disc")
 
-    return "bullet"
+    if style_name.startswith("List Number"):
+        return ("ordered", "decimal")
+    return ("bullet", "disc")
+
+
+def _strip_checkbox_prefix(inline: list[dict[str, Any]]) -> bool | None:
+    """If inline content starts with a ballot-box prefix, strip it and return checked bool."""
+    if not inline or inline[0].get("type") != "text":
+        return None
+    text = inline[0].get("text", "")
+    if not isinstance(text, str):
+        return None
+
+    checked: bool | None = None
+    remainder = text
+    if text.startswith(_CHECKBOX_CHECKED):
+        checked = True
+        remainder = text[len(_CHECKBOX_CHECKED) :]
+    elif text.startswith(_CHECKBOX_UNCHECKED):
+        checked = False
+        remainder = text[len(_CHECKBOX_UNCHECKED) :]
+
+    if checked is None:
+        return None
+
+    if remainder.startswith(" "):
+        remainder = remainder[1:]
+
+    if remainder:
+        inline[0] = {**inline[0], "text": remainder}
+    else:
+        inline.pop(0)
+    return checked
+
+
+def _format_line_height(value: float) -> str:
+    rounded = round(value, 2)
+    if abs(rounded - round(rounded)) < 1e-6:
+        return f"{int(round(rounded))}.0"
+    return f"{rounded:g}"
+
+
+def _parse_line_height(value: object) -> float | None:
+    if not isinstance(value, (str, int, float)):
+        return None
+    try:
+        parsed = float(value)
+    except ValueError:
+        return None
+    if 0.5 <= parsed <= 4.0:
+        return parsed
+    return None
+
+
+def _parse_indent_pt(value: object) -> float | None:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    val = float(value)
+    if 0.0 < val <= 450.0:
+        return val
+    return None
+
+
+def _format_indent_pt(pt_val: float) -> float | int:
+    rounded = round(pt_val, 1)
+    if abs(rounded - round(rounded)) < 0.05:
+        return int(round(rounded))
+    return rounded
 
 
 def _paragraph_attrs(paragraph: Paragraph) -> dict[str, Any]:
-    """Extract paragraph attributes supported in Step 1."""
+    """Extract paragraph attributes supported by Deskforge Writer."""
+    attrs: dict[str, Any] = {}
     align = _ALIGN_FROM_DOCX.get(paragraph.alignment) if paragraph.alignment is not None else None
-    return {"textAlign": align} if align else {}
+    if align:
+        attrs["textAlign"] = align
+
+    fmt = paragraph.paragraph_format
+    line_spacing = fmt.line_spacing
+    if isinstance(line_spacing, (int, float)) and not isinstance(line_spacing, Length):
+        if 0.5 <= float(line_spacing) <= 4.0:
+            attrs["lineHeight"] = _format_line_height(float(line_spacing))
+
+    if fmt.left_indent is not None and float(fmt.left_indent.pt) > 0.5:
+        attrs["indentLeft"] = _format_indent_pt(float(fmt.left_indent.pt))
+    if fmt.right_indent is not None and float(fmt.right_indent.pt) > 0.5:
+        attrs["indentRight"] = _format_indent_pt(float(fmt.right_indent.pt))
+
+    return attrs
 
 
 def read_docx(file_path: Path | str) -> dict[str, Any]:
@@ -216,28 +329,60 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
     doc = Document(str(path))
     blocks: list[dict[str, Any]] = []
     active_list: dict[str, Any] | None = None
-    active_list_kind: str | None = None
+    active_list_sig: tuple[str, str] | None = None
 
     def flush_list() -> None:
-        nonlocal active_list, active_list_kind
+        nonlocal active_list, active_list_sig
         if active_list is not None:
             blocks.append(active_list)
             active_list = None
-            active_list_kind = None
+            active_list_sig = None
 
     for paragraph in doc.paragraphs:
         inline = _extract_inline_nodes(paragraph)
         attrs = _paragraph_attrs(paragraph)
-        list_kind = _detect_list_kind(doc, paragraph)
+        list_info = _detect_list_info(doc, paragraph)
 
-        if list_kind is not None:
-            list_node_type = "orderedList" if list_kind == "ordered" else "bulletList"
-            if active_list is None or active_list_kind != list_kind:
+        if list_info is None:
+            checked = _strip_checkbox_prefix(inline)
+            if checked is not None:
+                if active_list is None or active_list_sig != ("task", "task"):
+                    flush_list()
+                    active_list = {"type": "taskList", "content": []}
+                    active_list_sig = ("task", "task")
+                para_node: dict[str, Any] = {"type": "paragraph"}
+                if attrs:
+                    para_node["attrs"] = attrs
+                if inline:
+                    para_node["content"] = inline
+                active_list["content"].append(
+                    {
+                        "type": "taskItem",
+                        "attrs": {"checked": checked},
+                        "content": [para_node],
+                    }
+                )
+                continue
+
+        if list_info is not None:
+            list_kind, list_style = list_info
+            if active_list is None or active_list_sig != list_info:
                 flush_list()
-                active_list = {"type": list_node_type, "content": []}
-                active_list_kind = list_kind
+                if list_kind == "ordered":
+                    active_list = {
+                        "type": "orderedList",
+                        "attrs": {"numberStyle": list_style},
+                        "content": [],
+                    }
+                else:
+                    active_list = {
+                        "type": "bulletList",
+                        "attrs": {"bulletStyle": list_style},
+                        "content": [],
+                    }
+                active_list_sig = list_info
 
-            para_node: dict[str, Any] = {"type": "paragraph"}
+            para_node = {"type": "paragraph"}
             if attrs:
                 para_node["attrs"] = attrs
             if inline:
@@ -270,12 +415,21 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
     return {"type": "doc", "content": blocks}
 
 
-def _apply_alignment(paragraph: Paragraph, attrs: dict[str, Any] | None) -> None:
+def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -> None:
     if not attrs:
         return
     align_key = attrs.get("textAlign")
     if isinstance(align_key, str) and align_key in _ALIGN_TO_DOCX:
         paragraph.alignment = _ALIGN_TO_DOCX[align_key]
+    line_height = _parse_line_height(attrs.get("lineHeight"))
+    if line_height is not None:
+        paragraph.paragraph_format.line_spacing = line_height
+    left_pt = _parse_indent_pt(attrs.get("indentLeft"))
+    if left_pt is not None:
+        paragraph.paragraph_format.left_indent = Pt(left_pt)
+    right_pt = _parse_indent_pt(attrs.get("indentRight"))
+    if right_pt is not None:
+        paragraph.paragraph_format.right_indent = Pt(right_pt)
 
 
 def _write_inline_nodes(paragraph: Paragraph, inline_nodes: list[dict[str, Any]] | None) -> None:
@@ -324,7 +478,97 @@ def _write_inline_nodes(paragraph: Paragraph, inline_nodes: list[dict[str, Any]]
                     run.font.highlight_color = hl_index
 
 
-def _write_list_block(doc: Any, list_node: dict[str, Any], style_name: str) -> None:
+def _create_list_num_id(doc: Any, *, num_fmt: str, lvl_text: str) -> int:
+    """Create a dedicated OOXML abstractNum + num entry for a bullet or ordered list."""
+    numbering = doc.part.numbering_part.numbering_definitions._numbering
+
+    existing_abs = [
+        int(el.get(qn("w:abstractNumId")))
+        for el in numbering.findall(qn("w:abstractNum"))
+        if el.get(qn("w:abstractNumId"), "").isdigit()
+    ]
+    existing_nums = [
+        int(el.get(qn("w:numId")))
+        for el in numbering.findall(qn("w:num"))
+        if el.get(qn("w:numId"), "").isdigit()
+    ]
+    abs_id = max(existing_abs, default=0) + 1
+    num_id = max(existing_nums, default=0) + 1
+
+    abs_el = OxmlElement("w:abstractNum")
+    abs_el.set(qn("w:abstractNumId"), str(abs_id))
+
+    mlt = OxmlElement("w:multiLevelType")
+    mlt.set(qn("w:val"), "singleLevel")
+    abs_el.append(mlt)
+
+    lvl = OxmlElement("w:lvl")
+    lvl.set(qn("w:ilvl"), "0")
+
+    start = OxmlElement("w:start")
+    start.set(qn("w:val"), "1")
+    lvl.append(start)
+
+    fmt_el = OxmlElement("w:numFmt")
+    fmt_el.set(qn("w:val"), num_fmt)
+    lvl.append(fmt_el)
+
+    txt_el = OxmlElement("w:lvlText")
+    txt_el.set(qn("w:val"), lvl_text)
+    lvl.append(txt_el)
+
+    jc_el = OxmlElement("w:lvlJc")
+    jc_el.set(qn("w:val"), "left")
+    lvl.append(jc_el)
+
+    p_pr = OxmlElement("w:pPr")
+    ind = OxmlElement("w:ind")
+    ind.set(qn("w:left"), "720")
+    ind.set(qn("w:hanging"), "360")
+    p_pr.append(ind)
+    lvl.append(p_pr)
+
+    abs_el.append(lvl)
+
+    first_num = numbering.find(qn("w:num"))
+    if first_num is not None:
+        first_num.addprevious(abs_el)
+    else:
+        numbering.append(abs_el)
+
+    num_el = OxmlElement("w:num")
+    num_el.set(qn("w:numId"), str(num_id))
+    abs_ref = OxmlElement("w:abstractNumId")
+    abs_ref.set(qn("w:val"), str(abs_id))
+    num_el.append(abs_ref)
+    numbering.append(num_el)
+
+    return num_id
+
+
+def _attach_num_pr(paragraph: Paragraph, num_id: int, ilvl: int = 0) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    num_pr = OxmlElement("w:numPr")
+    ilvl_el = OxmlElement("w:ilvl")
+    ilvl_el.set(qn("w:val"), str(ilvl))
+    num_id_el = OxmlElement("w:numId")
+    num_id_el.set(qn("w:val"), str(num_id))
+    num_pr.append(ilvl_el)
+    num_pr.append(num_id_el)
+    p_pr.append(num_pr)
+
+
+def _write_list_block(doc: Any, list_node: dict[str, Any], *, is_ordered: bool) -> None:
+    attrs = list_node.get("attrs") if isinstance(list_node.get("attrs"), dict) else {}
+    if is_ordered:
+        style_key = str(attrs.get("numberStyle", "decimal"))
+        num_fmt = _ORDERED_STYLE_TO_NUMFMT.get(style_key, "decimal")
+        num_id = _create_list_num_id(doc, num_fmt=num_fmt, lvl_text="%1.")
+    else:
+        style_key = str(attrs.get("bulletStyle", "disc"))
+        bullet_char = _BULLET_STYLE_TO_CHAR.get(style_key, "\u2022")
+        num_id = _create_list_num_id(doc, num_fmt="bullet", lvl_text=bullet_char)
+
     for item in list_node.get("content") or []:
         if not isinstance(item, dict) or item.get("type") != "listItem":
             continue
@@ -333,13 +577,42 @@ def _write_list_block(doc: Any, list_node: dict[str, Any], style_name: str) -> N
                 continue
             child_type = child.get("type")
             if child_type in ("paragraph", "heading"):
-                para = doc.add_paragraph(style=style_name)
-                _apply_alignment(para, child.get("attrs"))
+                para = doc.add_paragraph()
+                _attach_num_pr(para, num_id)
+                _apply_paragraph_attrs(para, child.get("attrs"))
                 _write_inline_nodes(para, child.get("content"))
             elif child_type == "bulletList":
-                _write_list_block(doc, child, "List Bullet 2")
+                _write_list_block(doc, child, is_ordered=False)
             elif child_type == "orderedList":
-                _write_list_block(doc, child, "List Number 2")
+                _write_list_block(doc, child, is_ordered=True)
+            elif child_type == "taskList":
+                _write_task_list_block(doc, child)
+
+
+def _write_task_list_block(doc: Any, list_node: dict[str, Any]) -> None:
+    for item in list_node.get("content") or []:
+        if not isinstance(item, dict) or item.get("type") != "taskItem":
+            continue
+        item_attrs = item.get("attrs") if isinstance(item.get("attrs"), dict) else {}
+        checked = bool(item_attrs.get("checked", False))
+        prefix = f"{_CHECKBOX_CHECKED if checked else _CHECKBOX_UNCHECKED} "
+
+        for child_idx, child in enumerate(item.get("content") or []):
+            if not isinstance(child, dict):
+                continue
+            child_type = child.get("type")
+            if child_type in ("paragraph", "heading"):
+                para = doc.add_paragraph()
+                _apply_paragraph_attrs(para, child.get("attrs"))
+                if child_idx == 0:
+                    para.add_run(prefix)
+                _write_inline_nodes(para, child.get("content"))
+            elif child_type == "taskList":
+                _write_task_list_block(doc, child)
+            elif child_type == "bulletList":
+                _write_list_block(doc, child, is_ordered=False)
+            elif child_type == "orderedList":
+                _write_list_block(doc, child, is_ordered=True)
 
 
 def _extract_plain_text(node: dict[str, Any]) -> str:
@@ -373,16 +646,18 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
                 raw_level = attrs.get("level", 1)
                 level = raw_level if isinstance(raw_level, int) and 1 <= raw_level <= 3 else 1
                 para = doc.add_heading("", level=level)
-                _apply_alignment(para, attrs)
+                _apply_paragraph_attrs(para, attrs)
                 _write_inline_nodes(para, block.get("content"))
             elif block_type == "paragraph":
                 para = doc.add_paragraph()
-                _apply_alignment(para, attrs)
+                _apply_paragraph_attrs(para, attrs)
                 _write_inline_nodes(para, block.get("content"))
             elif block_type == "bulletList":
-                _write_list_block(doc, block, "List Bullet")
+                _write_list_block(doc, block, is_ordered=False)
             elif block_type == "orderedList":
-                _write_list_block(doc, block, "List Number")
+                _write_list_block(doc, block, is_ordered=True)
+            elif block_type == "taskList":
+                _write_task_list_block(doc, block)
             else:
                 fallback_text = _extract_plain_text(block)
                 if fallback_text:

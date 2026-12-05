@@ -4,12 +4,20 @@ import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
 import Highlight from "@tiptap/extension-highlight";
 import StarterKit from "@tiptap/starter-kit";
+import TaskItem from "@tiptap/extension-task-item";
+import TaskList from "@tiptap/extension-task-list";
 import TextAlign from "@tiptap/extension-text-align";
 import TextStyle from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
 import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
+import { FindReplaceBar } from "./components/FindReplaceBar";
+import { Ruler } from "./components/Ruler";
 import { Toolbar } from "./components/Toolbar";
+import { FindReplace } from "./extensions/findReplace";
 import { FontSize } from "./extensions/fontSize";
+import { LineHeight } from "./extensions/lineHeight";
+import { ParagraphIndent } from "./extensions/paragraphIndent";
+import { StyledBulletList, StyledOrderedList } from "./extensions/styledLists";
 import type { SaveDocumentResult, WriterBridgeApi } from "./types";
 
 function countStats(text: string): { words: number; chars: number } {
@@ -28,6 +36,10 @@ export function App() {
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
+  const [findOpen, setFindOpen] = useState<boolean>(false);
+  const [showReplace, setShowReplace] = useState<boolean>(false);
+  const [findInitialQuery, setFindInitialQuery] = useState<string>("");
+  const [findFocusId, setFindFocusId] = useState<number>(0);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
   const dirtyRef = useRef<boolean>(false);
@@ -37,6 +49,14 @@ export function App() {
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
+        bulletList: false,
+        orderedList: false,
+      }),
+      StyledBulletList,
+      StyledOrderedList,
+      TaskList,
+      TaskItem.configure({
+        nested: true,
       }),
       Underline,
       TextStyle,
@@ -49,6 +69,9 @@ export function App() {
       TextAlign.configure({
         types: ["heading", "paragraph"],
       }),
+      LineHeight,
+      ParagraphIndent,
+      FindReplace,
     ],
     content: {
       type: "doc",
@@ -168,6 +191,28 @@ export function App() {
     }
   }, [api]);
 
+  const openFindBar = useCallback(
+    (withReplace: boolean) => {
+      if (editor) {
+        const { from, to } = editor.state.selection;
+        if (to > from) {
+          const selected = editor.state.doc.textBetween(from, to, " ");
+          if (selected && !selected.includes("\n") && selected.length <= 120) {
+            setFindInitialQuery(selected);
+          } else {
+            setFindInitialQuery("");
+          }
+        } else {
+          setFindInitialQuery("");
+        }
+      }
+      setShowReplace(withReplace);
+      setFindOpen(true);
+      setFindFocusId((prev) => prev + 1);
+    },
+    [editor],
+  );
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey)) return;
@@ -185,12 +230,18 @@ export function App() {
       } else if (key === "n") {
         event.preventDefault();
         void handleNewWindow();
+      } else if (key === "f") {
+        event.preventDefault();
+        openFindBar(false);
+      } else if (key === "h") {
+        event.preventDefault();
+        openFindBar(true);
       }
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNewWindow, handleOpen, handleSave, handleSaveAs]);
+  }, [handleNewWindow, handleOpen, handleSave, handleSaveAs, openFindBar]);
 
   return (
     <div className="df-writer">
@@ -212,10 +263,29 @@ export function App() {
           editor={editor}
           hasBridge={Boolean(api)}
           saving={saving}
+          findOpen={findOpen}
           onNewWindow={() => void handleNewWindow()}
           onOpen={() => void handleOpen()}
           onSave={() => void handleSave()}
           onSaveAs={() => void handleSaveAs()}
+          onToggleFind={() => {
+            if (findOpen) {
+              editor?.commands.clearFindSearch();
+              setFindOpen(false);
+            } else {
+              openFindBar(false);
+            }
+          }}
+        />
+
+        <FindReplaceBar
+          editor={editor}
+          open={findOpen}
+          showReplace={showReplace}
+          initialQuery={findInitialQuery}
+          focusRequestId={findFocusId}
+          onToggleReplace={() => setShowReplace((prev) => !prev)}
+          onClose={() => setFindOpen(false)}
         />
 
         {error && (
@@ -229,6 +299,7 @@ export function App() {
       </header>
 
       <main className="df-writer-workspace">
+        <Ruler editor={editor} />
         <div className="df-writer-page">
           <EditorContent editor={editor} className="df-editor-content" />
         </div>

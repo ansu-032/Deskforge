@@ -1,14 +1,32 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
+import type { BulletStyle, NumberStyle } from "../extensions/styledLists";
+import {
+  AlignCenterIcon,
+  AlignJustifyIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  BulletListIcon,
+  ChecklistIcon,
+  ClearFormatIcon,
+  HighlightIcon,
+  LineSpacingIcon,
+  NumberedListIcon,
+  RedoIcon,
+  SearchIcon,
+  UndoIcon,
+} from "./ToolbarIcons";
 
 interface ToolbarProps {
   editor: Editor | null;
   hasBridge: boolean;
   saving: boolean;
+  findOpen: boolean;
   onNewWindow: () => void;
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onToggleFind: () => void;
 }
 
 type BlockStyleValue = "paragraph" | "h1" | "h2" | "h3";
@@ -76,6 +94,14 @@ const FONT_SIZE_OPTIONS: readonly DropdownOption[] = [
   { value: "24pt", label: "24 pt" },
   { value: "32pt", label: "32 pt" },
   { value: "48pt", label: "48 pt" },
+];
+
+const LINE_HEIGHT_OPTIONS: readonly DropdownOption[] = [
+  { value: "", label: "Spacing" },
+  { value: "1.0", label: "1.0" },
+  { value: "1.15", label: "1.15" },
+  { value: "1.5", label: "1.5" },
+  { value: "2.0", label: "2.0" },
 ];
 
 const DEFAULT_FONT_SIZE_PT = 11;
@@ -155,6 +181,8 @@ interface DropdownMenuProps {
   minWidth?: number;
   maxWidth?: number;
   searchable?: boolean;
+  triggerIcon?: ReactNode;
+  hideLabelText?: boolean;
   onSelect: (value: string) => void;
 }
 
@@ -166,6 +194,8 @@ function DropdownMenu({
   minWidth = 104,
   maxWidth,
   searchable = false,
+  triggerIcon,
+  hideLabelText = false,
   onSelect,
 }: DropdownMenuProps) {
   const { open, setOpen, containerRef } = useDismissiblePopup();
@@ -183,9 +213,9 @@ function DropdownMenu({
   const filteredOptions =
     searchable && query.trim()
       ? options.filter(
-          (opt) =>
-            opt.value === "" || opt.label.toLowerCase().includes(query.trim().toLowerCase()),
-        )
+        (opt) =>
+          opt.value === "" || opt.label.toLowerCase().includes(query.trim().toLowerCase()),
+      )
       : options;
 
   return (
@@ -195,12 +225,16 @@ function DropdownMenu({
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="df-dropdown-trigger"
-        style={{ minWidth, maxWidth }}
+        title={label}
+        className={`df-dropdown-trigger ${hideLabelText ? "df-dropdown-trigger-icon" : ""}`}
+        style={hideLabelText ? undefined : { minWidth, maxWidth }}
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <span className="df-dropdown-label">{activeOption.label}</span>
+        {triggerIcon ? (
+          <span className="df-dropdown-icon-wrap">{triggerIcon}</span>
+        ) : null}
+        {!hideLabelText && <span className="df-dropdown-label">{activeOption.label}</span>}
         <span className="df-dropdown-caret" aria-hidden="true" />
       </button>
 
@@ -322,17 +356,110 @@ function ColorMenu({
   );
 }
 
+const BULLET_STYLE_OPTIONS: ReadonlyArray<{ value: BulletStyle; label: string }> = [
+  { value: "disc", label: "•  Disc (Default)" },
+  { value: "circle", label: "◦  Circle" },
+  { value: "square", label: "▪  Square" },
+  { value: "dash", label: "–  Dash" },
+];
+
+const NUMBER_STYLE_OPTIONS: ReadonlyArray<{ value: NumberStyle; label: string }> = [
+  { value: "decimal", label: "1, 2, 3  Decimal" },
+  { value: "lower-alpha", label: "a, b, c  Lowercase" },
+  { value: "upper-alpha", label: "A, B, C  Uppercase" },
+  { value: "lower-roman", label: "i, ii, iii  Roman Lower" },
+  { value: "upper-roman", label: "I, II, III  Roman Upper" },
+];
+
+interface SplitListMenuProps {
+  label: string;
+  icon: ReactNode;
+  disabled: boolean;
+  active: boolean;
+  selectedStyle: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  onToggle: () => void;
+  onSelectStyle: (style: string) => void;
+}
+
+function SplitListMenu({
+  label,
+  icon,
+  disabled,
+  active,
+  selectedStyle,
+  options,
+  onToggle,
+  onSelectStyle,
+}: SplitListMenuProps) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+
+  return (
+    <div className="df-dropdown df-split-group" ref={containerRef}>
+      <button
+        type="button"
+        aria-label={label}
+        className={`df-tool-btn df-icon-btn df-split-main ${active ? "is-active" : ""}`}
+        disabled={disabled}
+        title={label}
+        onClick={onToggle}
+      >
+        {icon}
+      </button>
+      <button
+        type="button"
+        aria-label={`${label} style`}
+        aria-expanded={open}
+        title={`${label} style`}
+        className={`df-tool-btn df-icon-btn df-split-caret ${active ? "is-active" : ""}`}
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="df-dropdown-caret" aria-hidden="true" />
+      </button>
+
+      {open && (
+        <div className="df-dropdown-popover">
+          <ul className="df-dropdown-menu" role="listbox" aria-label={`${label} styles`}>
+            {options.map((opt) => {
+              const isSelected = active && selectedStyle === opt.value;
+              return (
+                <li key={opt.value} role="option" aria-selected={isSelected}>
+                  <button
+                    type="button"
+                    className={`df-dropdown-item ${isSelected ? "is-selected" : ""}`}
+                    onClick={() => {
+                      setOpen(false);
+                      onSelectStyle(opt.value);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Toolbar({
   editor,
   hasBridge,
   saving,
+  findOpen,
   onNewWindow,
   onOpen,
   onSave,
   onSaveAs,
+  onToggleFind,
 }: ToolbarProps) {
   const textStyleAttrs = editor ? editor.getAttributes("textStyle") : {};
   const highlightAttrs = editor ? editor.getAttributes("highlight") : {};
+  const paragraphAttrs = editor ? editor.getAttributes("paragraph") : {};
+  const headingAttrs = editor ? editor.getAttributes("heading") : {};
 
   const currentFontFamily =
     typeof textStyleAttrs.fontFamily === "string" ? textStyleAttrs.fontFamily : "";
@@ -342,6 +469,14 @@ export function Toolbar({
     typeof textStyleAttrs.color === "string" ? textStyleAttrs.color : null;
   const currentHighlight =
     typeof highlightAttrs.color === "string" ? highlightAttrs.color : null;
+  const rawLineHeight = headingAttrs.lineHeight ?? paragraphAttrs.lineHeight;
+  const currentLineHeight = typeof rawLineHeight === "string" ? rawLineHeight : "";
+  const bulletAttrs = editor ? editor.getAttributes("bulletList") : {};
+  const orderedAttrs = editor ? editor.getAttributes("orderedList") : {};
+  const currentBulletStyle =
+    typeof bulletAttrs.bulletStyle === "string" ? bulletAttrs.bulletStyle : "disc";
+  const currentNumberStyle =
+    typeof orderedAttrs.numberStyle === "string" ? orderedAttrs.numberStyle : "decimal";
 
   const fontNames =
     currentFontFamily && !OFFICE_FONT_NAMES.includes(currentFontFamily)
@@ -360,10 +495,10 @@ export function Toolbar({
   const sizeOptions: DropdownOption[] =
     currentFontSize && !FONT_SIZE_OPTIONS.some((opt) => opt.value === currentFontSize)
       ? [
-          FONT_SIZE_OPTIONS[0],
-          { value: currentFontSize, label: currentFontSize.replace(/pt$/i, " pt") },
-          ...FONT_SIZE_OPTIONS.slice(1),
-        ]
+        FONT_SIZE_OPTIONS[0],
+        { value: currentFontSize, label: currentFontSize.replace(/pt$/i, " pt") },
+        ...FONT_SIZE_OPTIONS.slice(1),
+      ]
       : [...FONT_SIZE_OPTIONS];
 
   const currentSizePt = parseFontSizePt(currentFontSize);
@@ -400,6 +535,15 @@ export function Toolbar({
       return;
     }
     editor.chain().focus().setFontSize(value).run();
+  }
+
+  function handleLineHeightChange(value: string) {
+    if (!editor) return;
+    if (!value) {
+      editor.chain().focus().unsetLineHeight().run();
+      return;
+    }
+    editor.chain().focus().setLineHeight(value).run();
   }
 
   return (
@@ -448,21 +592,23 @@ export function Toolbar({
       <div className="df-tool-group">
         <button
           type="button"
-          className="df-tool-btn"
+          aria-label="Undo"
+          className="df-tool-btn df-icon-btn"
           disabled={!editor || !editor.can().undo()}
           title="Undo (Ctrl+Z)"
           onClick={() => editor?.chain().focus().undo().run()}
         >
-          Undo
+          <UndoIcon />
         </button>
         <button
           type="button"
-          className="df-tool-btn"
+          aria-label="Redo"
+          className="df-tool-btn df-icon-btn"
           disabled={!editor || !editor.can().redo()}
           title="Redo (Ctrl+Y)"
           onClick={() => editor?.chain().focus().redo().run()}
         >
-          Redo
+          <RedoIcon />
         </button>
       </div>
 
@@ -577,7 +723,7 @@ export function Toolbar({
           resetLabel="No highlight"
           triggerContent={
             <span className="df-color-glyph">
-              <span>HL</span>
+              <HighlightIcon />
               <span
                 className="df-color-bar"
                 style={{ backgroundColor: currentHighlight ?? "transparent" }}
@@ -590,12 +736,13 @@ export function Toolbar({
 
         <button
           type="button"
-          className="df-tool-btn"
+          aria-label="Clear formatting"
+          className="df-tool-btn df-icon-btn"
           disabled={!editor}
-          title="Clear text formatting"
+          title="Clear formatting"
           onClick={() => editor?.chain().focus().unsetAllMarks().run()}
         >
-          Clear
+          <ClearFormatIcon />
         </button>
       </div>
 
@@ -604,39 +751,43 @@ export function Toolbar({
       <div className="df-tool-group">
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive({ textAlign: "left" }) ? "is-active" : ""}`}
+          aria-label="Align Left"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive({ textAlign: "left" }) ? "is-active" : ""}`}
           disabled={!editor}
           title="Align Left"
           onClick={() => editor?.chain().focus().setTextAlign("left").run()}
         >
-          Left
+          <AlignLeftIcon />
         </button>
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive({ textAlign: "center" }) ? "is-active" : ""}`}
+          aria-label="Align Center"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive({ textAlign: "center" }) ? "is-active" : ""}`}
           disabled={!editor}
           title="Align Center"
           onClick={() => editor?.chain().focus().setTextAlign("center").run()}
         >
-          Center
+          <AlignCenterIcon />
         </button>
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive({ textAlign: "right" }) ? "is-active" : ""}`}
+          aria-label="Align Right"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive({ textAlign: "right" }) ? "is-active" : ""}`}
           disabled={!editor}
           title="Align Right"
           onClick={() => editor?.chain().focus().setTextAlign("right").run()}
         >
-          Right
+          <AlignRightIcon />
         </button>
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive({ textAlign: "justify" }) ? "is-active" : ""}`}
+          aria-label="Justify"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive({ textAlign: "justify" }) ? "is-active" : ""}`}
           disabled={!editor}
           title="Justify"
           onClick={() => editor?.chain().focus().setTextAlign("justify").run()}
         >
-          Justify
+          <AlignJustifyIcon />
         </button>
       </div>
 
@@ -645,21 +796,61 @@ export function Toolbar({
       <div className="df-tool-group">
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive("bulletList") ? "is-active" : ""}`}
+          aria-label="Checklist"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive("taskList") ? "is-active" : ""}`}
           disabled={!editor}
-          title="Bulleted List"
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          title="Checklist"
+          onClick={() => editor?.chain().focus().toggleTaskList().run()}
         >
-          Bullets
+          <ChecklistIcon />
         </button>
+        <SplitListMenu
+          label="Bulleted List"
+          icon={<BulletListIcon />}
+          disabled={!editor}
+          active={Boolean(editor?.isActive("bulletList"))}
+          selectedStyle={currentBulletStyle}
+          options={BULLET_STYLE_OPTIONS}
+          onToggle={() => editor?.chain().focus().toggleBulletList().run()}
+          onSelectStyle={(style) =>
+            editor?.chain().focus().setBulletListStyle(style as BulletStyle).run()
+          }
+        />
+        <SplitListMenu
+          label="Numbered List"
+          icon={<NumberedListIcon />}
+          disabled={!editor}
+          active={Boolean(editor?.isActive("orderedList"))}
+          selectedStyle={currentNumberStyle}
+          options={NUMBER_STYLE_OPTIONS}
+          onToggle={() => editor?.chain().focus().toggleOrderedList().run()}
+          onSelectStyle={(style) =>
+            editor?.chain().focus().setOrderedListStyle(style as NumberStyle).run()
+          }
+        />
+        <DropdownMenu
+          label="Line & paragraph spacing"
+          disabled={!editor}
+          value={currentLineHeight}
+          options={LINE_HEIGHT_OPTIONS}
+          triggerIcon={<LineSpacingIcon />}
+          hideLabelText
+          onSelect={handleLineHeightChange}
+        />
+      </div>
+
+      <span className="df-tool-divider" />
+
+      <div className="df-tool-group">
         <button
           type="button"
-          className={`df-tool-btn ${editor?.isActive("orderedList") ? "is-active" : ""}`}
+          aria-label="Find and replace"
+          className={`df-tool-btn df-icon-btn ${findOpen ? "is-active" : ""}`}
           disabled={!editor}
-          title="Numbered List"
-          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+          title="Find & Replace (Ctrl+F)"
+          onClick={onToggleFind}
         >
-          Numbered
+          <SearchIcon />
         </button>
       </div>
     </div>

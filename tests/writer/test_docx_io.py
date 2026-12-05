@@ -140,3 +140,160 @@ def test_docx_roundtrip_font_size_color_and_highlight(tmp_path: Path) -> None:
         },
     } in run_node["marks"]
     assert {"type": "highlight", "attrs": {"color": "#fef08a"}} in run_node["marks"]
+
+
+def test_docx_roundtrip_line_spacing(tmp_path: Path) -> None:
+    target = tmp_path / "spacing.docx"
+    spaced_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"lineHeight": "1.5"},
+                "content": [{"type": "text", "text": "One and a half spacing"}],
+            },
+            {
+                "type": "heading",
+                "attrs": {"level": 2, "lineHeight": "2.0"},
+                "content": [{"type": "text", "text": "Double spaced heading"}],
+            },
+        ],
+    }
+
+    write_docx(spaced_doc, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert blocks[0]["attrs"]["lineHeight"] == "1.5"
+    assert blocks[1]["attrs"] == {"level": 2, "lineHeight": "2.0"}
+
+
+def test_docx_roundtrip_paragraph_indents(tmp_path: Path) -> None:
+    target = tmp_path / "indents.docx"
+    indented_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"indentLeft": 36, "indentRight": 54},
+                "content": [{"type": "text", "text": "Indented paragraph"}],
+            },
+            {
+                "type": "heading",
+                "attrs": {"level": 1, "indentLeft": 18},
+                "content": [{"type": "text", "text": "Indented heading"}],
+            },
+        ],
+    }
+
+    write_docx(indented_doc, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert blocks[0]["attrs"] == {"indentLeft": 36, "indentRight": 54}
+    assert blocks[1]["attrs"] == {"level": 1, "indentLeft": 18}
+
+
+def test_docx_roundtrip_checklists_and_list_styles(tmp_path: Path) -> None:
+    target = tmp_path / "lists.docx"
+    lists_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "taskList",
+                "content": [
+                    {
+                        "type": "taskItem",
+                        "attrs": {"checked": False},
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Todo item"}]}
+                        ],
+                    },
+                    {
+                        "type": "taskItem",
+                        "attrs": {"checked": True},
+                        "content": [
+                            {
+                                "type": "paragraph",
+                                "content": [
+                                    {"type": "text", "text": "Done item", "marks": [{"type": "bold"}]}
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            },
+            {
+                "type": "bulletList",
+                "attrs": {"bulletStyle": "square"},
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Square one"}]}
+                        ],
+                    }
+                ],
+            },
+            {
+                "type": "bulletList",
+                "attrs": {"bulletStyle": "dash"},
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Dash one"}]}
+                        ],
+                    }
+                ],
+            },
+            {
+                "type": "orderedList",
+                "attrs": {"numberStyle": "upper-roman"},
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Roman one"}]}
+                        ],
+                    }
+                ],
+            },
+            {
+                "type": "orderedList",
+                "attrs": {"numberStyle": "lower-alpha"},
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Alpha one"}]}
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+
+    write_docx(lists_doc, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert blocks[0]["type"] == "taskList"
+    assert blocks[0]["content"][0]["attrs"] == {"checked": False}
+    assert blocks[0]["content"][0]["content"][0]["content"] == [{"type": "text", "text": "Todo item"}]
+    assert blocks[0]["content"][1]["attrs"] == {"checked": True}
+    assert blocks[0]["content"][1]["content"][0]["content"] == [
+        {"type": "text", "text": "Done item", "marks": [{"type": "bold"}]}
+    ]
+
+    assert blocks[1]["type"] == "bulletList"
+    assert blocks[1]["attrs"] == {"bulletStyle": "square"}
+
+    assert blocks[2]["type"] == "bulletList"
+    assert blocks[2]["attrs"] == {"bulletStyle": "dash"}
+
+    assert blocks[3]["type"] == "orderedList"
+    assert blocks[3]["attrs"] == {"numberStyle": "upper-roman"}
+
+    assert blocks[4]["type"] == "orderedList"
+    assert blocks[4]["attrs"] == {"numberStyle": "lower-alpha"}
