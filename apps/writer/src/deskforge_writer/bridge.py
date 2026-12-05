@@ -11,13 +11,16 @@ from typing import Any
 
 from deskforge_core.window import CoreBridge
 from deskforge_writer.docx_io import empty_document, read_docx, write_docx
+from deskforge_writer.pdf_export import export_webview_to_pdf
+from deskforge_writer.recovery import RecoveryStore
 
 logger = logging.getLogger(__name__)
 
 
-def _ensure_docx_extension(path: Path) -> Path:
-    if path.suffix.lower() != ".docx":
-        return path.with_suffix(f"{path.suffix}.docx" if path.suffix else ".docx")
+def _ensure_extension(path: Path, ext: str) -> Path:
+    normalized = ext if ext.startswith(".") else f".{ext}"
+    if path.suffix.lower() != normalized.lower():
+        return path.with_suffix(f"{path.suffix}{normalized}" if path.suffix else normalized)
     return path
 
 
@@ -28,8 +31,30 @@ class WriterBridge(CoreBridge):
         super().__init__(app_id="writer")
         self._current_file: Path | None = initial_file
         self._is_dirty = False
+        self._recovery = RecoveryStore(self._paths.recovery_dir)
+        self._recovery_key = (
+            self._recovery.key_for_file(initial_file)
+            if initial_file is not None
+            else self._recovery.new_untitled_key()
+        )
         if initial_file is not None and initial_file.exists():
             self._recent_store.record_open(initial_file, app_id="writer")
+
+    def attach_window(self, window: Any) -> None:
+        super().attach_window(window)
+        if hasattr(window, "events") and hasattr(window.events, "closing"):
+            window.events.closing += self._on_window_closing
+
+    def _on_window_closing(self) -> bool:
+        if self._is_dirty and self._window is not None:
+            should_close = self._window.create_confirmation_dialog(
+                "Unsaved changes",
+                "This document has unsaved changes. Close anyway and discard your edits?",
+            )
+            if not should_close:
+                return False
+        self._recovery.clear_draft(self._recovery_key)
+        return True
 
     def _window_title(self) -> str:
         name = self._current_file.name if self._current_file else "Untitled.docx"
@@ -47,13 +72,15 @@ class WriterBridge(CoreBridge):
         }
 
     def load_document(self) -> dict[str, Any]:
-        """Load the initial .docx file or return an empty document."""
+        """Load the initial .docx file or an empty document, including any recovery draft."""
         if self._current_file is None:
+            orphan = self._recovery.find_orphaned_untitled_draft(self._recovery_key)
             return {
                 "ok": True,
                 "file_path": None,
                 "file_name": "Untitled.docx",
                 "doc": empty_document(),
+                "recovery_draft": orphan,
             }
 
         if not self._current_file.exists():
@@ -63,6 +90,7 @@ class WriterBridge(CoreBridge):
                 "file_path": str(self._current_file),
                 "file_name": self._current_file.name,
                 "doc": empty_document(),
+                "recovery_draft": None,
             }
 
         try:
@@ -70,11 +98,13 @@ class WriterBridge(CoreBridge):
             self._recent_store.record_open(self._current_file, app_id="writer")
             self._is_dirty = False
             self._sync_window_title()
+            draft = self._recovery.load_draft_for_file(self._current_file)
             return {
                 "ok": True,
                 "file_path": str(self._current_file),
                 "file_name": self._current_file.name,
                 "doc": doc_json,
+                "recovery_draft": draft,
             }
         except Exception as exc:
             logger.exception("Failed to read .docx at %s", self._current_file)
@@ -84,6 +114,7 @@ class WriterBridge(CoreBridge):
                 "file_path": str(self._current_file),
                 "file_name": self._current_file.name,
                 "doc": empty_document(),
+                "recovery_draft": None,
             }
 
     def set_dirty(self, dirty: bool) -> bool:
@@ -91,6 +122,25 @@ class WriterBridge(CoreBridge):
         self._is_dirty = bool(dirty)
         self._sync_window_title()
         return self._is_dirty
+
+    def save_recovery_draft(self, doc_json: dict[str, Any]) -> bool:
+        """Save a local crash-recovery draft for unsaved edits."""
+        try:
+            self._recovery.save_draft(
+                self._recovery_key,
+                file_path=str(self._current_file) if self._current_file else None,
+                file_name=self._current_file.name if self._current_file else "Untitled.docx",
+                doc_json=doc_json,
+            )
+            return True
+        except Exception:
+            logger.exception("Failed to write recovery draft")
+            return False
+
+    def discard_recovery_draft(self, draft_key: str | None = None) -> bool:
+        """Remove a recovery draft once restored or discarded."""
+        self._recovery.clear_draft(draft_key or self._recovery_key)
+        return True
 
     def save_document(self, doc_json: dict[str, Any]) -> dict[str, Any]:
         """Save to the active .docx file, prompting Save As if untitled."""
@@ -108,8 +158,49 @@ class WriterBridge(CoreBridge):
         if not chosen:
             return {"ok": False, "cancelled": True}
 
-        target = _ensure_docx_extension(Path(chosen).expanduser().resolve())
+        target = _ensure_extension(Path(chosen).expanduser().resolve(), ".docx")
         return self._write_to_path(doc_json, target)
+
+    def _write_to_path(self, doc_json: dict[str, Any], target: Path) -> dict[str, Any]:
+        try:
+            write_docx(doc_json, target)
+            old_key = self._recovery_key
+            self._current_file = target
+            self._recovery_key = self._recovery.key_for_file(target)
+            self._recovery.clear_draft(old_key)
+            self._recovery.clear_draft(self._recovery_key)
+            self._is_dirty = False
+            self._recent_store.record_open(target, app_id="writer")
+            self._sync_window_title()
+            return {
+                "ok": True,
+                "file_path": str(target),
+                "file_name": target.name,
+            }
+        except Exception as exc:
+            logger.exception("Failed to write .docx at %s", target)
+            return {
+                "ok": False,
+                "error": f"Could not save document: {exc}",
+            }
+
+    def export_pdf(self, page_setup: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Prompt for a .pdf output path and export the current document cleanly."""
+        base_stem = self._current_file.stem if self._current_file else "Untitled"
+        chosen = self.save_file_dialog(
+            default_filename=f"{base_stem}.pdf",
+            file_types=["PDF Documents (*.pdf)"],
+        )
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+
+        target = _ensure_extension(Path(chosen).expanduser().resolve(), ".pdf")
+        try:
+            exported = export_webview_to_pdf(self._window, target, page_setup=page_setup)
+            return {"ok": True, "file_path": str(exported), "file_name": exported.name}
+        except Exception as exc:
+            logger.exception("Failed to export PDF to %s", target)
+            return {"ok": False, "error": f"Could not export PDF: {exc}"}
 
     def pick_image_file(self) -> dict[str, Any]:
         """Prompt for a local image file and return a base64 data URL."""
@@ -142,22 +233,3 @@ class WriterBridge(CoreBridge):
         if not trimmed.startswith(("http://", "https://", "mailto:")):
             return False
         return webbrowser.open(trimmed)
-
-    def _write_to_path(self, doc_json: dict[str, Any], target: Path) -> dict[str, Any]:
-        try:
-            write_docx(doc_json, target)
-            self._current_file = target
-            self._is_dirty = False
-            self._recent_store.record_open(target, app_id="writer")
-            self._sync_window_title()
-            return {
-                "ok": True,
-                "file_path": str(target),
-                "file_name": target.name,
-            }
-        except Exception as exc:
-            logger.exception("Failed to write .docx at %s", target)
-            return {
-                "ok": False,
-                "error": f"Could not save document: {exc}",
-            }

@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document
+from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.table import CT_Tbl
 from docx.oxml.text.paragraph import CT_P
-from docx.shared import Length, Pt, RGBColor
+from docx.shared import Inches, Length, Pt, RGBColor
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
@@ -144,11 +145,41 @@ def _format_pt_size(pt_val: float) -> str:
     return f"{pt_val:.1f}pt"
 
 
+_PAPER_DIMENSIONS_IN: dict[str, tuple[float, float]] = {
+    "A4": (8.27, 11.69),
+    "Letter": (8.5, 11.0),
+    "Legal": (8.5, 14.0),
+}
+
+
+def default_page_setup() -> dict[str, Any]:
+    """Return default A4 portrait page setup in inches."""
+    return {
+        "paperSize": "A4",
+        "orientation": "portrait",
+        "marginTopIn": 0.75,
+        "marginBottomIn": 0.75,
+        "marginLeftIn": 0.79,
+        "marginRightIn": 0.79,
+    }
+
+
+def default_header_footer() -> dict[str, Any]:
+    """Return default header/footer metadata."""
+    return {
+        "headerText": "",
+        "footerText": "",
+        "showPageNumber": False,
+    }
+
+
 def empty_document() -> dict[str, Any]:
     """Return a clean empty ProseMirror/TipTap document."""
     return {
         "type": "doc",
         "content": [{"type": "paragraph"}],
+        "pageSetup": default_page_setup(),
+        "headerFooter": default_header_footer(),
     }
 
 
@@ -184,6 +215,12 @@ def _extract_run_inline_nodes(
         marks.append({"type": "italic"})
     if run.underline is True and not extra_marks:
         marks.append({"type": "underline"})
+    if run.font.strike is True:
+        marks.append({"type": "strike"})
+    if run.font.subscript is True:
+        marks.append({"type": "subscript"})
+    if run.font.superscript is True:
+        marks.append({"type": "superscript"})
 
     text_style_attrs: dict[str, str] = {}
     if run.font.name:
@@ -277,16 +314,26 @@ def _extract_image_from_run(
     return {"type": "richImage", "attrs": attrs}
 
 
+def _has_page_break(r_el: Any) -> bool:
+    for br in r_el.findall(qn("w:br")):
+        if br.get(qn("w:type")) == "page":
+            return True
+    return False
+
+
 def _extract_paragraph_content(
     paragraph: Paragraph,
     align: str | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Extract inline nodes (including hyperlinks) and embedded image blocks from a paragraph."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Extract inline nodes (including hyperlinks), embedded images, and explicit page break flag."""
     inline_nodes: list[dict[str, Any]] = []
     image_blocks: list[dict[str, Any]] = []
+    has_page_break = False
 
     for child in paragraph._p.iterchildren():
         if child.tag == qn("w:r"):
+            if _has_page_break(child):
+                has_page_break = True
             img_node = _extract_image_from_run(paragraph, child, align)
             if img_node is not None:
                 image_blocks.append(img_node)
@@ -303,7 +350,7 @@ def _extract_paragraph_content(
                         _extract_run_inline_nodes(Run(sub, paragraph), extra_marks=link_marks)
                     )
 
-    return inline_nodes, image_blocks
+    return inline_nodes, image_blocks, has_page_break
 
 
 def _detect_list_info(doc: Any, paragraph: Paragraph) -> tuple[str, str] | None:
@@ -457,12 +504,21 @@ def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[
 
     for paragraph in paragraphs:
         attrs = _paragraph_attrs(paragraph)
-        inline, image_blocks = _extract_paragraph_content(paragraph, attrs.get("textAlign"))
+        inline, image_blocks, has_page_break = _extract_paragraph_content(
+            paragraph, attrs.get("textAlign")
+        )
         list_info = _detect_list_info(doc, paragraph)
+
+        if has_page_break and not inline and not image_blocks and list_info is None:
+            flush_list()
+            blocks.append({"type": "pageBreak"})
+            continue
 
         if image_blocks and not inline and list_info is None:
             flush_list()
             blocks.extend(image_blocks)
+            if has_page_break:
+                blocks.append({"type": "pageBreak"})
             continue
 
         if list_info is None:
@@ -516,21 +572,32 @@ def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[
         style_name = paragraph.style.name if paragraph.style and paragraph.style.name else ""
         heading_level = _HEADING_LEVELS.get(style_name)
 
-        if heading_level is not None:
-            node: dict[str, Any] = {
+        if style_name == "Quote":
+            para_node: dict[str, Any] = {"type": "paragraph"}
+            if attrs:
+                para_node["attrs"] = attrs
+            if inline:
+                para_node["content"] = inline
+            node: dict[str, Any] = {"type": "blockquote", "content": [para_node]}
+        elif heading_level is not None:
+            node = {
                 "type": "heading",
                 "attrs": {"level": heading_level, **attrs},
             }
+            if inline:
+                node["content"] = inline
         else:
             node = {"type": "paragraph"}
             if attrs:
                 node["attrs"] = attrs
+            if inline:
+                node["content"] = inline
 
-        if inline:
-            node["content"] = inline
         blocks.append(node)
         if image_blocks:
             blocks.extend(image_blocks)
+        if has_page_break:
+            blocks.append({"type": "pageBreak"})
 
     flush_list()
     return blocks
@@ -582,6 +649,70 @@ def _read_table_block(doc: Any, table: Table) -> dict[str, Any]:
     return table_node
 
 
+def _infer_paper_size(width_in: float, height_in: float) -> str:
+    short_side = min(width_in, height_in)
+    long_side = max(width_in, height_in)
+    best_name = "A4"
+    best_dist = float("inf")
+    for name, (pw, ph) in _PAPER_DIMENSIONS_IN.items():
+        dist = abs(short_side - pw) + abs(long_side - ph)
+        if dist < best_dist:
+            best_dist = dist
+            best_name = name
+    return best_name
+
+
+def _read_page_setup(doc: Any) -> dict[str, Any]:
+    if not doc.sections:
+        return default_page_setup()
+    section = doc.sections[0]
+    width_in = float(section.page_width.inches) if section.page_width else 8.27
+    height_in = float(section.page_height.inches) if section.page_height else 11.69
+    orientation = (
+        "landscape"
+        if section.orientation == WD_ORIENT.LANDSCAPE or width_in > height_in
+        else "portrait"
+    )
+    return {
+        "paperSize": _infer_paper_size(width_in, height_in),
+        "orientation": orientation,
+        "marginTopIn": round(float(section.top_margin.inches), 2) if section.top_margin else 0.75,
+        "marginBottomIn": (
+            round(float(section.bottom_margin.inches), 2) if section.bottom_margin else 0.75
+        ),
+        "marginLeftIn": round(float(section.left_margin.inches), 2) if section.left_margin else 0.79,
+        "marginRightIn": (
+            round(float(section.right_margin.inches), 2) if section.right_margin else 0.79
+        ),
+    }
+
+
+def _read_header_footer(doc: Any) -> dict[str, Any]:
+    if not doc.sections:
+        return default_header_footer()
+    section = doc.sections[0]
+    header_lines = [p.text for p in section.header.paragraphs if p.text.strip()]
+    footer_lines = [p.text for p in section.footer.paragraphs if p.text.strip()]
+
+    has_page_num = False
+    footer_xml = section.footer._element
+    for fld in footer_xml.findall(f".//{qn('w:fldSimple')}"):
+        if "PAGE" in (fld.get(qn("w:instr")) or "").upper():
+            has_page_num = True
+            break
+    if not has_page_num:
+        for instr in footer_xml.findall(f".//{qn('w:instrText')}"):
+            if "PAGE" in (instr.text or "").upper():
+                has_page_num = True
+                break
+
+    return {
+        "headerText": "\n".join(header_lines).strip(),
+        "footerText": "\n".join(footer_lines).strip(),
+        "showPageNumber": has_page_num,
+    }
+
+
 def read_docx(file_path: Path | str) -> dict[str, Any]:
     """Read a .docx file into a TipTap/ProseMirror JSON document."""
     path = Path(file_path)
@@ -604,8 +735,13 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
     flush_paragraphs()
 
     if not blocks:
-        return empty_document()
-    return {"type": "doc", "content": blocks}
+        blocks = [{"type": "paragraph"}]
+    return {
+        "type": "doc",
+        "content": blocks,
+        "pageSetup": _read_page_setup(doc),
+        "headerFooter": _read_header_footer(doc),
+    }
 
 
 def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -> None:
@@ -644,6 +780,12 @@ def _apply_run_marks(
             run.italic = True
         elif mark_type == "underline":
             run.underline = True
+        elif mark_type == "strike":
+            run.font.strike = True
+        elif mark_type == "subscript":
+            run.font.subscript = True
+        elif mark_type == "superscript":
+            run.font.superscript = True
         elif mark_type == "textStyle":
             font_family = attrs.get("fontFamily")
             if isinstance(font_family, str) and font_family.strip():
@@ -987,12 +1129,98 @@ def _write_image_block(doc: Any, image_node: dict[str, Any]) -> None:
             doc_pr.set("title", _DESKFORGE_IMG_META_PREFIX + json.dumps(meta))
 
 
+def _clamp_margin(value: object, default: float) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return default
+    return min(2.5, max(0.25, float(value)))
+
+
+def _apply_page_setup(doc: Any, page_setup: object) -> None:
+    if not isinstance(page_setup, dict) or not doc.sections:
+        return
+    section = doc.sections[0]
+    paper = page_setup.get("paperSize")
+    base_w, base_h = _PAPER_DIMENSIONS_IN.get(
+        str(paper) if paper else "A4",
+        _PAPER_DIMENSIONS_IN["A4"],
+    )
+    orientation = page_setup.get("orientation")
+    if orientation == "landscape":
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width = Inches(base_h)
+        section.page_height = Inches(base_w)
+    else:
+        section.orientation = WD_ORIENT.PORTRAIT
+        section.page_width = Inches(base_w)
+        section.page_height = Inches(base_h)
+
+    section.top_margin = Inches(_clamp_margin(page_setup.get("marginTopIn"), 0.75))
+    section.bottom_margin = Inches(_clamp_margin(page_setup.get("marginBottomIn"), 0.75))
+    section.left_margin = Inches(_clamp_margin(page_setup.get("marginLeftIn"), 0.79))
+    section.right_margin = Inches(_clamp_margin(page_setup.get("marginRightIn"), 0.79))
+
+
+def _apply_header_footer(doc: Any, header_footer: object) -> None:
+    if not isinstance(header_footer, dict) or not doc.sections:
+        return
+    section = doc.sections[0]
+
+    header_text = str(header_footer.get("headerText") or "").strip()
+    if header_text:
+        section.header.is_linked_to_previous = False
+        header_para = section.header.paragraphs[0]
+        header_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        run = header_para.add_run(header_text)
+        run.font.size = Pt(9.5)
+        run.font.color.rgb = RGBColor(0x5A, 0x64, 0x75)
+
+    footer_text = str(header_footer.get("footerText") or "").strip()
+    show_page_num = bool(header_footer.get("showPageNumber", False))
+    if footer_text or show_page_num:
+        section.footer.is_linked_to_previous = False
+        footer_para = section.footer.paragraphs[0]
+        footer_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        if footer_text:
+            run = footer_para.add_run(footer_text + ("   |   Page " if show_page_num else ""))
+            run.font.size = Pt(9.5)
+            run.font.color.rgb = RGBColor(0x5A, 0x64, 0x75)
+        elif show_page_num:
+            run = footer_para.add_run("Page ")
+            run.font.size = Pt(9.5)
+            run.font.color.rgb = RGBColor(0x5A, 0x64, 0x75)
+
+        if show_page_num:
+            fld = OxmlElement("w:fldSimple")
+            fld.set(qn("w:instr"), "PAGE")
+            footer_para._p.append(fld)
+
+
+def _write_blockquote_block(doc: Any, quote_node: dict[str, Any]) -> None:
+    children = [c for c in (quote_node.get("content") or []) if isinstance(c, dict)]
+    if not children:
+        doc.add_paragraph(style="Quote")
+        return
+    for child in children:
+        if child.get("type") in ("paragraph", "heading"):
+            para = doc.add_paragraph(style="Quote")
+            _apply_paragraph_attrs(para, child.get("attrs"))
+            _write_inline_nodes(para, child.get("content"))
+        else:
+            fallback = _extract_plain_text(child)
+            if fallback:
+                doc.add_paragraph(fallback, style="Quote")
+
+
 def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
     """Write a TipTap/ProseMirror JSON document atomically to a .docx file."""
     target = Path(target_path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
     doc = Document()
+    if isinstance(doc_json, dict):
+        _apply_page_setup(doc, doc_json.get("pageSetup"))
+        _apply_header_footer(doc, doc_json.get("headerFooter"))
+
     content = doc_json.get("content") if isinstance(doc_json, dict) else None
     if not isinstance(content, list) or not content:
         doc.add_paragraph()
@@ -1013,6 +1241,10 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
                 para = doc.add_paragraph()
                 _apply_paragraph_attrs(para, attrs)
                 _write_inline_nodes(para, block.get("content"))
+            elif block_type == "blockquote":
+                _write_blockquote_block(doc, block)
+            elif block_type == "pageBreak":
+                doc.add_page_break()
             elif block_type == "bulletList":
                 _write_list_block(doc, block, is_ordered=False)
             elif block_type == "orderedList":

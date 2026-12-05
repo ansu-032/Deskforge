@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deskforge_writer.docx_io import empty_document, read_docx, write_docx
+from deskforge_writer.docx_io import (
+    default_header_footer,
+    default_page_setup,
+    empty_document,
+    read_docx,
+    write_docx,
+)
 
 
 def test_docx_roundtrip_headings_marks_alignment_and_lists(tmp_path: Path) -> None:
@@ -93,7 +99,10 @@ def test_empty_docx_returns_single_paragraph(tmp_path: Path) -> None:
     target = tmp_path / "empty.docx"
     write_docx(empty_document(), target)
     loaded = read_docx(target)
-    assert loaded == {"type": "doc", "content": [{"type": "paragraph"}]}
+    assert loaded["type"] == "doc"
+    assert loaded["content"] == [{"type": "paragraph"}]
+    assert loaded["pageSetup"] == default_page_setup()
+    assert loaded["headerFooter"] == default_header_footer()
 
 
 def test_docx_roundtrip_font_size_color_and_highlight(tmp_path: Path) -> None:
@@ -464,3 +473,68 @@ def test_docx_roundtrip_hyperlinks_and_images(tmp_path: Path) -> None:
     assert img_attrs["heightPx"] == 180
     assert img_attrs["placement"] == "background"
     assert img_attrs["bgOpacity"] == 0.3
+
+
+def test_docx_roundtrip_page_setup_header_footer_breaks_and_scripts(tmp_path: Path) -> None:
+    target = tmp_path / "full_layout.docx"
+    layout_doc = {
+        "type": "doc",
+        "pageSetup": {
+            "paperSize": "Letter",
+            "orientation": "landscape",
+            "marginTopIn": 0.5,
+            "marginBottomIn": 0.5,
+            "marginLeftIn": 1.0,
+            "marginRightIn": 1.0,
+        },
+        "headerFooter": {
+            "headerText": "Annual Report",
+            "footerText": "Deskforge Suite",
+            "showPageNumber": True,
+        },
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Strike", "marks": [{"type": "strike"}]},
+                    {"type": "text", "text": "H2O", "marks": [{"type": "subscript"}]},
+                    {"type": "text", "text": "x2", "marks": [{"type": "superscript"}]},
+                ],
+            },
+            {
+                "type": "blockquote",
+                "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Quoted text"}]}
+                ],
+            },
+            {"type": "pageBreak"},
+            {
+                "type": "paragraph",
+                "content": [{"type": "text", "text": "Page two text"}],
+            },
+        ],
+    }
+
+    write_docx(layout_doc, target)
+    loaded = read_docx(target)
+
+    assert loaded["pageSetup"] == {
+        "paperSize": "Letter",
+        "orientation": "landscape",
+        "marginTopIn": 0.5,
+        "marginBottomIn": 0.5,
+        "marginLeftIn": 1.0,
+        "marginRightIn": 1.0,
+    }
+    assert loaded["headerFooter"]["headerText"] == "Annual Report"
+    assert "Deskforge Suite" in loaded["headerFooter"]["footerText"]
+    assert loaded["headerFooter"]["showPageNumber"] is True
+
+    blocks = loaded["content"]
+    assert blocks[0]["content"][0]["marks"] == [{"type": "strike"}]
+    assert blocks[0]["content"][1]["marks"] == [{"type": "subscript"}]
+    assert blocks[0]["content"][2]["marks"] == [{"type": "superscript"}]
+    assert blocks[1]["type"] == "blockquote"
+    assert blocks[1]["content"][0]["content"] == [{"type": "text", "text": "Quoted text"}]
+    assert blocks[2]["type"] == "pageBreak"
+    assert blocks[3]["content"] == [{"type": "text", "text": "Page two text"}]

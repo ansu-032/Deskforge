@@ -15,20 +15,37 @@ import Underline from "@tiptap/extension-underline";
 import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
 import { EditorContextMenu, type ContextMenuState } from "./components/EditorContextMenu";
 import { FindReplaceBar } from "./components/FindReplaceBar";
+import { HeaderFooterModal } from "./components/HeaderFooterModal";
 import { ImageBar } from "./components/ImageBar";
+import { PageSetupModal } from "./components/PageSetupModal";
 import { Ruler } from "./components/Ruler";
 import { TableBar } from "./components/TableBar";
 import { TableResizeOverlay } from "./components/TableResizeOverlay";
 import { Toolbar } from "./components/Toolbar";
+import { WordCountModal } from "./components/WordCountModal";
 import { FindReplace } from "./extensions/findReplace";
 import { FontSize } from "./extensions/fontSize";
 import { LineHeight } from "./extensions/lineHeight";
+import { PageBreak } from "./extensions/pageBreak";
 import { ParagraphIndent } from "./extensions/paragraphIndent";
 import { ResizableTable, ResizableTableRow } from "./extensions/resizableTable";
 import { RichImage } from "./extensions/richImage";
+import { Subscript, Superscript } from "./extensions/scriptMarks";
 import { StyledBulletList, StyledOrderedList } from "./extensions/styledLists";
+import { TabIndent } from "./extensions/tabIndent";
 import { prepareDocumentForDocx } from "./utils/bakeImage";
-import type { SaveDocumentResult, WriterBridgeApi } from "./types";
+import {
+  computePageMetrics,
+  DEFAULT_HEADER_FOOTER,
+  DEFAULT_PAGE_SETUP,
+} from "./utils/pageGeometry";
+import type {
+  HeaderFooterConfig,
+  PageSetup,
+  RecoveryDraft,
+  SaveDocumentResult,
+  WriterBridgeApi,
+} from "./types";
 
 function countStats(text: string): { words: number; chars: number } {
   const trimmed = text.trim();
@@ -44,7 +61,9 @@ export function App() {
   const [fileName, setFileName] = useState<string>("Untitled.docx");
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [stats, setStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [showReplace, setShowReplace] = useState<boolean>(false);
@@ -52,6 +71,14 @@ export function App() {
   const [findFocusId, setFindFocusId] = useState<number>(0);
   const [linkRequestId, setLinkRequestId] = useState<number>(0);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [pageSetup, setPageSetup] = useState<PageSetup>(DEFAULT_PAGE_SETUP);
+  const [headerFooter, setHeaderFooter] = useState<HeaderFooterConfig>(DEFAULT_HEADER_FOOTER);
+  const [pageSetupOpen, setPageSetupOpen] = useState<boolean>(false);
+  const [headerFooterOpen, setHeaderFooterOpen] = useState<boolean>(false);
+  const [wordCountOpen, setWordCountOpen] = useState<boolean>(false);
+  const [spellcheck, setSpellcheck] = useState<boolean>(true);
+  const [pageZoom, setPageZoom] = useState<number>(1);
+  const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(null);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
   const dirtyRef = useRef<boolean>(false);
@@ -87,6 +114,8 @@ export function App() {
         },
       }),
       Underline,
+      Subscript,
+      Superscript,
       TextStyle,
       FontFamily,
       FontSize,
@@ -99,8 +128,15 @@ export function App() {
       }),
       LineHeight,
       ParagraphIndent,
+      PageBreak,
+      TabIndent,
       FindReplace,
     ],
+    editorProps: {
+      attributes: {
+        spellcheck: "true",
+      },
+    },
     content: {
       type: "doc",
       content: [{ type: "paragraph" }],
@@ -136,6 +172,15 @@ export function App() {
         applyTheme(config.theme);
         setFilePath(loaded.file_path);
         setFileName(loaded.file_name);
+        if (loaded.doc.pageSetup) {
+          setPageSetup(loaded.doc.pageSetup);
+        }
+        if (loaded.doc.headerFooter) {
+          setHeaderFooter(loaded.doc.headerFooter);
+        }
+        if (loaded.recovery_draft) {
+          setRecoveryDraft(loaded.recovery_draft);
+        }
 
         suppressUpdateRef.current = true;
         editor.commands.setContent(loaded.doc, false);
@@ -178,12 +223,48 @@ export function App() {
     setIsDirty(false);
   }, []);
 
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dom.setAttribute("spellcheck", spellcheck ? "true" : "false");
+  }, [editor, spellcheck]);
+
+  const buildDocumentPayload = useCallback(() => {
+    if (!editor) return null;
+    return {
+      ...editor.getJSON(),
+      pageSetup,
+      headerFooter,
+    };
+  }, [editor, pageSetup, headerFooter]);
+
+  useEffect(() => {
+    if (!api || !editor || !isDirty) return;
+    const timer = window.setInterval(() => {
+      const payload = buildDocumentPayload();
+      if (payload) {
+        void api.save_recovery_draft(payload);
+      }
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [api, editor, isDirty, buildDocumentPayload]);
+
+  const markDirty = useCallback(() => {
+    if (!dirtyRef.current) {
+      dirtyRef.current = true;
+      setIsDirty(true);
+      void apiRef.current?.set_dirty(true);
+    }
+  }, []);
+
   const handleSave = useCallback(async () => {
     if (!api || !editor || saving) return;
     setSaving(true);
     setError(null);
+    setStatusNotice(null);
     try {
-      const prepared = await prepareDocumentForDocx(editor.getJSON());
+      const payload = buildDocumentPayload();
+      if (!payload) return;
+      const prepared = await prepareDocumentForDocx(payload);
       const result = await api.save_document(prepared);
       applySaveResult(result);
     } catch (err) {
@@ -191,14 +272,17 @@ export function App() {
     } finally {
       setSaving(false);
     }
-  }, [api, editor, saving, applySaveResult]);
+  }, [api, editor, saving, buildDocumentPayload, applySaveResult]);
 
   const handleSaveAs = useCallback(async () => {
     if (!api || !editor || saving) return;
     setSaving(true);
     setError(null);
+    setStatusNotice(null);
     try {
-      const prepared = await prepareDocumentForDocx(editor.getJSON());
+      const payload = buildDocumentPayload();
+      if (!payload) return;
+      const prepared = await prepareDocumentForDocx(payload);
       const result = await api.save_document_as(prepared);
       applySaveResult(result);
     } catch (err) {
@@ -206,7 +290,28 @@ export function App() {
     } finally {
       setSaving(false);
     }
-  }, [api, editor, saving, applySaveResult]);
+  }, [api, editor, saving, buildDocumentPayload, applySaveResult]);
+
+  const handleExportPdf = useCallback(async () => {
+    if (!api || !editor || exportingPdf) return;
+    setExportingPdf(true);
+    setError(null);
+    setStatusNotice(null);
+    try {
+      const result = await api.export_pdf(pageSetup);
+      if (!result.cancelled) {
+        if (!result.ok) {
+          setError(result.error ?? "Failed to export PDF.");
+        } else if (result.file_name) {
+          setStatusNotice(`Exported PDF: ${result.file_name}`);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export PDF.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [api, editor, exportingPdf, pageSetup]);
 
   const handleInsertImage = useCallback(async () => {
     if (!api || !editor) return;
@@ -323,6 +428,9 @@ export function App() {
       } else if (key === "k") {
         event.preventDefault();
         setLinkRequestId((prev) => prev + 1);
+      } else if (key === "c" && event.shiftKey) {
+        event.preventDefault();
+        setWordCountOpen(true);
       }
     }
 
@@ -330,8 +438,37 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleNewWindow, handleOpen, handleSave, handleSaveAs, openFindBar]);
 
+  const pageMetrics = computePageMetrics(pageSetup);
+
+  async function handleRestoreRecovery() {
+    if (!editor || !recoveryDraft) return;
+    suppressUpdateRef.current = true;
+    editor.commands.setContent(recoveryDraft.doc, false);
+    suppressUpdateRef.current = false;
+    if (recoveryDraft.doc.pageSetup) {
+      setPageSetup(recoveryDraft.doc.pageSetup);
+    }
+    if (recoveryDraft.doc.headerFooter) {
+      setHeaderFooter(recoveryDraft.doc.headerFooter);
+    }
+    setStats(countStats(editor.getText()));
+    markDirty();
+    await api?.discard_recovery_draft(recoveryDraft.key);
+    setRecoveryDraft(null);
+  }
+
+  async function handleDiscardRecovery() {
+    if (!recoveryDraft) return;
+    await api?.discard_recovery_draft(recoveryDraft.key);
+    setRecoveryDraft(null);
+  }
+
   return (
     <div className="df-writer">
+      <style>
+        {`@media print { @page { size: ${pageSetup.paperSize} ${pageSetup.orientation}; margin: ${pageSetup.marginTopIn}in ${pageSetup.marginRightIn}in ${pageSetup.marginBottomIn}in ${pageSetup.marginLeftIn}in; } }`}
+      </style>
+
       <header className="df-writer-header">
         <div className="df-writer-titlebar">
           <div className="df-writer-doc-info">
@@ -342,7 +479,13 @@ export function App() {
             </span>
           </div>
           <span className="df-writer-save-state">
-            {saving ? "Saving..." : isDirty ? "Unsaved changes" : "Saved locally"}
+            {saving
+              ? "Saving..."
+              : statusNotice
+                ? statusNotice
+                : isDirty
+                  ? "Unsaved changes"
+                  : "Saved locally"}
           </span>
         </div>
 
@@ -350,14 +493,20 @@ export function App() {
           editor={editor}
           hasBridge={Boolean(api)}
           saving={saving}
+          exportingPdf={exportingPdf}
           findOpen={findOpen}
+          spellcheck={spellcheck}
           linkRequestId={linkRequestId}
           onNewWindow={() => void handleNewWindow()}
           onOpen={() => void handleOpen()}
           onSave={() => void handleSave()}
           onSaveAs={() => void handleSaveAs()}
+          onExportPdf={() => void handleExportPdf()}
           onInsertImage={() => void handleInsertImage()}
           onOpenUrl={handleOpenExternalUrl}
+          onOpenPageSetup={() => setPageSetupOpen(true)}
+          onOpenHeaderFooter={() => setHeaderFooterOpen(true)}
+          onToggleSpellcheck={() => setSpellcheck((prev) => !prev)}
           onToggleFind={() => {
             if (findOpen) {
               editor?.commands.clearFindSearch();
@@ -386,6 +535,31 @@ export function App() {
           onReplaceImage={() => void handleReplaceImage()}
         />
 
+        {recoveryDraft && (
+          <div className="df-recovery-banner" role="status">
+            <span>
+              An unsaved recovery draft was found from{" "}
+              {new Date(recoveryDraft.saved_at * 1000).toLocaleString()}.
+            </span>
+            <div className="df-recovery-actions">
+              <button
+                type="button"
+                className="df-tool-btn df-tool-btn-primary"
+                onClick={() => void handleRestoreRecovery()}
+              >
+                Restore Draft
+              </button>
+              <button
+                type="button"
+                className="df-tool-btn"
+                onClick={() => void handleDiscardRecovery()}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="df-writer-error" role="alert">
             <span>{error}</span>
@@ -397,10 +571,22 @@ export function App() {
       </header>
 
       <main className="df-writer-workspace">
-        <Ruler editor={editor} />
+        <Ruler
+          editor={editor}
+          pageWidthPx={pageMetrics.widthPx}
+          marginLeftPx={pageMetrics.marginLeftPx}
+          marginRightPx={pageMetrics.marginRightPx}
+          pageZoom={pageZoom}
+        />
         <div
           ref={pageRef}
           className="df-writer-page"
+          style={{
+            width: `min(${pageMetrics.widthPx}px, 100%)`,
+            minHeight: `${pageMetrics.minHeightPx}px`,
+            padding: `${pageMetrics.marginTopPx}px ${pageMetrics.marginRightPx}px ${pageMetrics.marginBottomPx}px ${pageMetrics.marginLeftPx}px`,
+            zoom: pageZoom,
+          }}
           onClick={(event) => {
             if (!(event.ctrlKey || event.metaKey)) return;
             const anchor = (event.target as Element | null)?.closest("a.df-doc-link");
@@ -433,8 +619,34 @@ export function App() {
             });
           }}
         >
+          {headerFooter.headerText && (
+            <button
+              type="button"
+              className="df-page-header-band"
+              title="Edit Header & Footer"
+              onClick={() => setHeaderFooterOpen(true)}
+            >
+              {headerFooter.headerText}
+            </button>
+          )}
+
           <EditorContent editor={editor} className="df-editor-content" />
-          <TableResizeOverlay editor={editor} pageRef={pageRef} />
+
+          {(headerFooter.footerText || headerFooter.showPageNumber) && (
+            <button
+              type="button"
+              className="df-page-footer-band"
+              title="Edit Header & Footer"
+              onClick={() => setHeaderFooterOpen(true)}
+            >
+              <span>{headerFooter.footerText}</span>
+              {headerFooter.showPageNumber && (
+                <span className="df-page-num-preview">Page 1</span>
+              )}
+            </button>
+          )}
+
+          <TableResizeOverlay editor={editor} pageRef={pageRef} pageZoom={pageZoom} />
         </div>
       </main>
 
@@ -445,11 +657,77 @@ export function App() {
         onError={(msg) => setError(msg)}
       />
 
+      <PageSetupModal
+        open={pageSetupOpen}
+        value={pageSetup}
+        onApply={(next) => {
+          setPageSetup(next);
+          markDirty();
+        }}
+        onClose={() => setPageSetupOpen(false)}
+      />
+
+      <HeaderFooterModal
+        open={headerFooterOpen}
+        value={headerFooter}
+        onApply={(next) => {
+          setHeaderFooter(next);
+          markDirty();
+        }}
+        onClose={() => setHeaderFooterOpen(false)}
+      />
+
+      <WordCountModal
+        open={wordCountOpen}
+        editor={editor}
+        onClose={() => setWordCountOpen(false)}
+      />
+
       <footer className="df-writer-statusbar">
-        <span>
-          {stats.words} {stats.words === 1 ? "word" : "words"} · {stats.chars} chars
-        </span>
+        <div className="df-statusbar-left">
+          <button
+            type="button"
+            className="df-status-btn"
+            title="View detailed document statistics (Ctrl+Shift+C)"
+            onClick={() => setWordCountOpen(true)}
+          >
+            {stats.words} {stats.words === 1 ? "word" : "words"} · {stats.chars} chars
+          </button>
+          <span>
+            {pageSetup.paperSize} ({pageSetup.orientation})
+          </span>
+        </div>
+
         <span className="df-writer-path">{filePath ?? "Unsaved document"}</span>
+
+        <div className="df-statusbar-zoom" aria-label="Page zoom">
+          <button
+            type="button"
+            className="df-status-btn"
+            disabled={pageZoom <= 0.75}
+            title="Zoom out"
+            onClick={() => setPageZoom((z) => Math.max(0.75, Math.round((z - 0.1) * 100) / 100))}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="df-status-btn"
+            title="Reset zoom to 100%"
+            onClick={() => setPageZoom(1)}
+          >
+            {Math.round(pageZoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="df-status-btn"
+            disabled={pageZoom >= 1.5}
+            title="Zoom in"
+            onClick={() => setPageZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 100) / 100))}
+          >
+            +
+          </button>
+        </div>
       </footer>
     </div>
   );

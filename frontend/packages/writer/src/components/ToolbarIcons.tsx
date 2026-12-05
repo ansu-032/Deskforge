@@ -192,3 +192,52 @@ export function ImageIcon() {
     </BaseIcon>
   );
 }
+
+export function QuoteIcon() {
+  return (
+    <BaseIcon>
+      <path d="M3.5 5.5h3v3h-2a2 2 0 0 0 2 2" />
+      <path d="M9.5 5.5h3v3h-2a2 2 0 0 0 2 2" />
+    </BaseIcon>
+  );
+}
+
+export function PageBreakIcon() {
+  return (
+    <BaseIcon>
+      <path d="M3.5 2.5h9v3.5h-9z" />
+      <path d="M2 8h2M6.5 8h3M12 8h2" />
+      <path d="M3.5 10h9v3.5h-9z" />
+    </BaseIcon>
+  );
+}
+
+export function PageSetupIcon() {
+  return (
+    <BaseIcon>
+      <path d="M4 2.5h5.5L12.5 5.5v8h-8.5z" />
+      <path d="M9.5 2.5v3h3" />
+      <path d="M6 8.5h4M6 11h4" />
+    </BaseIcon>
+  );
+}
+
+export function HeaderFooterIcon() {
+  return (
+    <BaseIcon>
+      <rect x="3" y="2" width="10" height="12" rx="1" />
+      <path d="M5 4.5h6" />
+      <path d="M5 11.5h6" />
+    </BaseIcon>
+  );
+}
+
+export function SpellcheckIcon() {
+  return (
+    <BaseIcon>
+      <path d="M2.5 9.5 5 3.5l2.5 6" />
+      <path d="M3.2 7.8h3.6" />
+      <path d="m8.5 11.5 1.8 1.8 3.2-3.8" />
+    </BaseIcon>
+  );
+}

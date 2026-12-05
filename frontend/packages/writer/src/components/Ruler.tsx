@@ -3,14 +3,14 @@ import type { Editor } from "@tiptap/react";
 
 interface RulerProps {
   editor: Editor | null;
+  pageWidthPx: number;
+  marginLeftPx: number;
+  marginRightPx: number;
+  pageZoom: number;
 }
 
-const DEFAULT_PAGE_WIDTH_PX = 794;
-const PAGE_MARGIN_PX = 76;
 const PX_PER_INCH = 96;
 const PT_PER_INCH = 72;
-const PX_PER_PT = PX_PER_INCH / PT_PER_INCH;
-const PT_PER_PX = PT_PER_INCH / PX_PER_INCH;
 const MIN_CONTENT_GAP_PX = 48;
 const RULER_MAX_UNITS = 18;
 const SUBDIVISIONS_PER_UNIT = 4;
@@ -33,9 +33,15 @@ function snapPt(rawPt: number, fine: boolean): number {
   return Math.round(rawPt / 3) * 3;
 }
 
-export function Ruler({ editor }: RulerProps) {
+export function Ruler({
+  editor,
+  pageWidthPx: configuredWidthPx,
+  marginLeftPx,
+  marginRightPx,
+  pageZoom,
+}: RulerProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const [pageWidthPx, setPageWidthPx] = useState<number>(DEFAULT_PAGE_WIDTH_PX);
+  const [measuredWidthPx, setMeasuredWidthPx] = useState<number>(configuredWidthPx * pageZoom);
   const [dragging, setDragging] = useState<DragSide | null>(null);
   const [indent, setIndent] = useState<{ leftPt: number; rightPt: number }>({
     leftPt: 0,
@@ -64,25 +70,32 @@ export function Ruler({ editor }: RulerProps) {
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (entry && entry.contentRect.width > 0) {
-        setPageWidthPx(entry.contentRect.width);
+        setMeasuredWidthPx(entry.contentRect.width);
       }
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  const contentWidthPx = Math.max(120, pageWidthPx - PAGE_MARGIN_PX * 2);
+  const scaledWidthPx = configuredWidthPx * pageZoom;
+  const effectiveWidthPx = Math.min(scaledWidthPx, measuredWidthPx || scaledWidthPx);
+  const scaledMarginL = marginLeftPx * pageZoom;
+  const scaledMarginR = marginRightPx * pageZoom;
+  const pxPerPt = (PX_PER_INCH / PT_PER_INCH) * pageZoom;
+  const ptPerPx = 1 / pxPerPt;
+
+  const contentWidthPx = Math.max(120, effectiveWidthPx - scaledMarginL - scaledMarginR);
   const { leftPt, rightPt } = indent;
 
-  const rawLeftPx = leftPt * PX_PER_PT;
-  const rawRightPx = rightPt * PX_PER_PT;
-  const maxTotalPx = Math.max(0, contentWidthPx - MIN_CONTENT_GAP_PX);
+  const rawLeftPx = leftPt * pxPerPt;
+  const rawRightPx = rightPt * pxPerPt;
+  const maxTotalPx = Math.max(0, contentWidthPx - MIN_CONTENT_GAP_PX * pageZoom);
 
   const leftPx = Math.min(rawLeftPx, Math.max(0, maxTotalPx - rawRightPx));
   const rightPx = Math.min(rawRightPx, Math.max(0, maxTotalPx - leftPx));
 
-  const leftHandleX = PAGE_MARGIN_PX + leftPx;
-  const rightHandleX = PAGE_MARGIN_PX + contentWidthPx - rightPx;
+  const leftHandleX = scaledMarginL + leftPx;
+  const rightHandleX = scaledMarginL + contentWidthPx - rightPx;
 
   const unitPx = contentWidthPx / RULER_MAX_UNITS;
 
@@ -92,7 +105,7 @@ export function Ruler({ editor }: RulerProps) {
     const stepPx = contentWidthPx / totalSteps;
 
     for (let i = 0; i <= totalSteps; i += 1) {
-      const x = PAGE_MARGIN_PX + i * stepPx;
+      const x = scaledMarginL + i * stepPx;
       if (i % SUBDIVISIONS_PER_UNIT === 0) {
         result.push({ x, kind: "major", label: String(i / SUBDIVISIONS_PER_UNIT) });
       } else if (i % 2 === 0) {
@@ -102,7 +115,7 @@ export function Ruler({ editor }: RulerProps) {
       }
     }
     return result;
-  }, [contentWidthPx]);
+  }, [contentWidthPx, scaledMarginL]);
 
   function startDrag(side: DragSide, event: React.MouseEvent<HTMLDivElement>) {
     if (!editor || event.button !== 0) return;
@@ -122,15 +135,15 @@ export function Ruler({ editor }: RulerProps) {
       const fine = moveEvent.shiftKey;
 
       if (side === "left") {
-        const maxLeftPx = Math.max(0, contentWidthPx - startRightPx - MIN_CONTENT_GAP_PX);
-        const clampedPx = Math.min(maxLeftPx, Math.max(0, pointerX - PAGE_MARGIN_PX));
-        const nextPt = Math.max(0, snapPt(clampedPx * PT_PER_PX, fine));
+        const maxLeftPx = Math.max(0, contentWidthPx - startRightPx - MIN_CONTENT_GAP_PX * pageZoom);
+        const clampedPx = Math.min(maxLeftPx, Math.max(0, pointerX - scaledMarginL));
+        const nextPt = Math.max(0, snapPt(clampedPx * ptPerPx, fine));
         editor.commands.setParagraphIndent({ indentLeft: nextPt });
       } else {
-        const rightMarginX = PAGE_MARGIN_PX + contentWidthPx;
-        const maxRightPx = Math.max(0, contentWidthPx - startLeftPx - MIN_CONTENT_GAP_PX);
+        const rightMarginX = scaledMarginL + contentWidthPx;
+        const maxRightPx = Math.max(0, contentWidthPx - startLeftPx - MIN_CONTENT_GAP_PX * pageZoom);
         const clampedPx = Math.min(maxRightPx, Math.max(0, rightMarginX - pointerX));
-        const nextPt = Math.max(0, snapPt(clampedPx * PT_PER_PX, fine));
+        const nextPt = Math.max(0, snapPt(clampedPx * ptPerPx, fine));
         editor.commands.setParagraphIndent({ indentRight: nextPt });
       }
     }
@@ -153,12 +166,15 @@ export function Ruler({ editor }: RulerProps) {
 
   return (
     <div className="df-ruler-sticky">
-      <div className="df-ruler-track" ref={trackRef} role="region" aria-label="Paragraph indent ruler">
-        <div className="df-ruler-margin df-ruler-margin-left" style={{ width: PAGE_MARGIN_PX }} />
-        <div
-          className="df-ruler-margin df-ruler-margin-right"
-          style={{ width: PAGE_MARGIN_PX }}
-        />
+      <div
+        className="df-ruler-track"
+        ref={trackRef}
+        style={{ width: `min(${Math.round(scaledWidthPx)}px, 100%)` }}
+        role="region"
+        aria-label="Paragraph indent ruler"
+      >
+        <div className="df-ruler-margin df-ruler-margin-left" style={{ width: scaledMarginL }} />
+        <div className="df-ruler-margin df-ruler-margin-right" style={{ width: scaledMarginR }} />
 
         {ticks.map((tick, index) => (
           <div
@@ -185,7 +201,7 @@ export function Ruler({ editor }: RulerProps) {
           tabIndex={editor ? 0 : -1}
           aria-label="Paragraph left indent handle"
           aria-valuemin={0}
-          aria-valuemax={Math.round(maxTotalPx * PT_PER_PX)}
+          aria-valuemax={Math.round(maxTotalPx * ptPerPx)}
           aria-valuenow={Math.round(leftPt)}
           className={`df-ruler-handle df-ruler-handle-left ${dragging === "left" ? "is-dragging" : ""} ${!editor ? "is-disabled" : ""}`}
           style={{ left: leftHandleX }}
@@ -203,7 +219,7 @@ export function Ruler({ editor }: RulerProps) {
           tabIndex={editor ? 0 : -1}
           aria-label="Paragraph right indent handle"
           aria-valuemin={0}
-          aria-valuemax={Math.round(maxTotalPx * PT_PER_PX)}
+          aria-valuemax={Math.round(maxTotalPx * ptPerPx)}
           aria-valuenow={Math.round(rightPt)}
           className={`df-ruler-handle df-ruler-handle-right ${dragging === "right" ? "is-dragging" : ""} ${!editor ? "is-disabled" : ""}`}
           style={{ left: rightHandleX }}

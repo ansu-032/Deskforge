@@ -9,13 +9,18 @@ import {
   BulletListIcon,
   ChecklistIcon,
   ClearFormatIcon,
+  HeaderFooterIcon,
   HighlightIcon,
   ImageIcon,
   LineSpacingIcon,
   LinkIcon,
   NumberedListIcon,
+  PageBreakIcon,
+  PageSetupIcon,
+  QuoteIcon,
   RedoIcon,
   SearchIcon,
+  SpellcheckIcon,
   TableIcon,
   UndoIcon,
 } from "./ToolbarIcons";
@@ -24,14 +29,20 @@ interface ToolbarProps {
   editor: Editor | null;
   hasBridge: boolean;
   saving: boolean;
+  exportingPdf: boolean;
   findOpen: boolean;
+  spellcheck: boolean;
   linkRequestId: number;
   onNewWindow: () => void;
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onExportPdf: () => void;
   onInsertImage: () => void;
   onOpenUrl: (url: string) => void;
+  onOpenPageSetup: () => void;
+  onOpenHeaderFooter: () => void;
+  onToggleSpellcheck: () => void;
   onToggleFind: () => void;
 }
 
@@ -691,14 +702,20 @@ export function Toolbar({
   editor,
   hasBridge,
   saving,
+  exportingPdf,
   findOpen,
+  spellcheck,
   linkRequestId,
   onNewWindow,
   onOpen,
   onSave,
   onSaveAs,
+  onExportPdf,
   onInsertImage,
   onOpenUrl,
+  onOpenPageSetup,
+  onOpenHeaderFooter,
+  onToggleSpellcheck,
   onToggleFind,
 }: ToolbarProps) {
   const textStyleAttrs = editor ? editor.getAttributes("textStyle") : {};
@@ -830,6 +847,15 @@ export function Toolbar({
         >
           Save As
         </button>
+        <button
+          type="button"
+          className="df-tool-btn"
+          disabled={!hasBridge || !editor || exportingPdf}
+          title="Export document as PDF"
+          onClick={onExportPdf}
+        >
+          {exportingPdf ? "Exporting..." : "Export PDF"}
+        </button>
       </div>
 
       <span className="df-tool-divider" />
@@ -939,6 +965,37 @@ export function Toolbar({
           onClick={() => editor?.chain().focus().toggleUnderline().run()}
         >
           <u>U</u>
+        </button>
+        <button
+          type="button"
+          className={`df-tool-btn df-tool-mark ${editor?.isActive("strike") ? "is-active" : ""}`}
+          disabled={!editor}
+          title="Strikethrough"
+          onClick={() => editor?.chain().focus().toggleStrike().run()}
+        >
+          <s>S</s>
+        </button>
+        <button
+          type="button"
+          className={`df-tool-btn df-tool-mark ${editor?.isActive("subscript") ? "is-active" : ""}`}
+          disabled={!editor}
+          title="Subscript (Ctrl+,)"
+          onClick={() => editor?.chain().focus().toggleSubscript().run()}
+        >
+          <span>
+            X<sub>2</sub>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`df-tool-btn df-tool-mark ${editor?.isActive("superscript") ? "is-active" : ""}`}
+          disabled={!editor}
+          title="Superscript (Ctrl+.)"
+          onClick={() => editor?.chain().focus().toggleSuperscript().run()}
+        >
+          <span>
+            X<sup>2</sup>
+          </span>
         </button>
 
         <ColorMenu
@@ -1105,6 +1162,62 @@ export function Toolbar({
             editor?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()
           }
         />
+        <button
+          type="button"
+          aria-label="Blockquote"
+          className={`df-tool-btn df-icon-btn ${editor?.isActive("blockquote") ? "is-active" : ""}`}
+          disabled={!editor}
+          title="Quote"
+          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+        >
+          <QuoteIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Insert page break"
+          className="df-tool-btn df-icon-btn"
+          disabled={!editor}
+          title="Page Break (Ctrl+Enter)"
+          onClick={() => editor?.chain().focus().insertPageBreak().run()}
+        >
+          <PageBreakIcon />
+        </button>
+      </div>
+
+      <span className="df-tool-divider" />
+
+      <div className="df-tool-group">
+        <button
+          type="button"
+          aria-label="Page Setup"
+          className="df-tool-btn df-icon-btn"
+          disabled={!editor}
+          title="Page Setup"
+          onClick={onOpenPageSetup}
+        >
+          <PageSetupIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Header and Footer"
+          className="df-tool-btn df-icon-btn"
+          disabled={!editor}
+          title="Header & Footer"
+          onClick={onOpenHeaderFooter}
+        >
+          <HeaderFooterIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Toggle Spellcheck"
+          aria-pressed={spellcheck}
+          className={`df-tool-btn df-icon-btn ${spellcheck ? "is-active" : ""}`}
+          disabled={!editor}
+          title={spellcheck ? "Spellcheck: On" : "Spellcheck: Off"}
+          onClick={onToggleSpellcheck}
+        >
+          <SpellcheckIcon />
+        </button>
         <button
           type="button"
           aria-label="Find and replace"

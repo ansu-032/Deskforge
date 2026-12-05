@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/react";
 interface TableResizeOverlayProps {
   editor: Editor | null;
   pageRef: RefObject<HTMLDivElement | null>;
+  pageZoom?: number;
 }
 
 interface BoxRect {
@@ -110,7 +111,11 @@ function applyTableDimensions(
   view.dispatch(tr);
 }
 
-export function TableResizeOverlay({ editor, pageRef }: TableResizeOverlayProps) {
+export function TableResizeOverlay({
+  editor,
+  pageRef,
+  pageZoom = 1,
+}: TableResizeOverlayProps) {
   const [rect, setRect] = useState<BoxRect | null>(null);
   const [draggingDir, setDraggingDir] = useState<HandleDir | null>(null);
 
@@ -124,15 +129,16 @@ export function TableResizeOverlay({ editor, pageRef }: TableResizeOverlayProps)
       setRect(null);
       return;
     }
+    const scale = pageZoom || 1;
     const pageRect = pageRef.current.getBoundingClientRect();
     const tblRect = tableEl.getBoundingClientRect();
     setRect({
-      left: tblRect.left - pageRect.left,
-      top: tblRect.top - pageRect.top,
-      width: tblRect.width,
-      height: tblRect.height,
+      left: (tblRect.left - pageRect.left) / scale,
+      top: (tblRect.top - pageRect.top) / scale,
+      width: tblRect.width / scale,
+      height: tblRect.height / scale,
     });
-  }, [editor, pageRef]);
+  }, [editor, pageRef, pageZoom]);
 
   useEffect(() => {
     if (!editor) return;
@@ -174,8 +180,9 @@ export function TableResizeOverlay({ editor, pageRef }: TableResizeOverlayProps)
 
     function onMove(moveEvent: MouseEvent) {
       if (!editor) return;
-      const dx = moveEvent.clientX - startX;
-      const dy = moveEvent.clientY - startY;
+      const scale = pageZoom || 1;
+      const dx = (moveEvent.clientX - startX) / scale;
+      const dy = (moveEvent.clientY - startY) / scale;
 
       const affectsHorizontal = dir.includes("e") || dir.includes("w");
       const affectsVertical = dir.includes("s") || dir.includes("n");
