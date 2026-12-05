@@ -47,6 +47,19 @@ class DeskforgePaths:
     def logs_dir(self) -> Path:
         return self.state_dir / "logs"
 
+    @property
+    def documents_dir(self) -> Path:
+        """Default user-facing folder under home for saving new Deskforge files."""
+        return Path.home() / "Deskforge"
+
+    def default_save_directory(self, current_file: Path | None = None) -> Path:
+        """Return existing file's folder, or ensure and return ~/Deskforge for new files."""
+        if current_file is not None and current_file.parent.is_dir():
+            return current_file.parent
+        docs_dir = self.documents_dir
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        return docs_dir
+
     def ensure_dirs(self) -> None:
         """Create required local Deskforge directories if they do not exist."""
         self.config_dir.mkdir(parents=True, exist_ok=True)

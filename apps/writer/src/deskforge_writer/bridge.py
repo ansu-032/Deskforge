@@ -151,9 +151,11 @@ class WriterBridge(CoreBridge):
     def save_document_as(self, doc_json: dict[str, Any]) -> dict[str, Any]:
         """Prompt for a target .docx path and save atomically."""
         default_name = self._current_file.name if self._current_file else "Untitled.docx"
+        target_dir = self._paths.default_save_directory(self._current_file)
         chosen = self.save_file_dialog(
             default_filename=default_name,
             file_types=["Word Documents (*.docx)"],
+            directory=str(target_dir),
         )
         if not chosen:
             return {"ok": False, "cancelled": True}
@@ -187,9 +189,11 @@ class WriterBridge(CoreBridge):
     def export_pdf(self, page_setup: dict[str, Any] | None = None) -> dict[str, Any]:
         """Prompt for a .pdf output path and export the current document cleanly."""
         base_stem = self._current_file.stem if self._current_file else "Untitled"
+        target_dir = self._paths.default_save_directory(self._current_file)
         chosen = self.save_file_dialog(
             default_filename=f"{base_stem}.pdf",
             file_types=["PDF Documents (*.pdf)"],
+            directory=str(target_dir),
         )
         if not chosen:
             return {"ok": False, "cancelled": True}

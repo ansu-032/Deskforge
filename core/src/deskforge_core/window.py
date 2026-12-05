@@ -81,7 +81,11 @@ class CoreBridge:
         launch_app(app_id, file_path=file_path)
         return {"ok": True, "app_id": app_id}
 
-    def open_file_dialog(self, file_types: list[str] | None = None) -> str | None:
+    def open_file_dialog(
+        self,
+        file_types: list[str] | None = None,
+        directory: str | None = None,
+    ) -> str | None:
         """Show native Ubuntu file chooser and return the selected path."""
         if self._window is None:
             return None
@@ -90,6 +94,7 @@ class CoreBridge:
         types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
         selection = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
+            directory=directory or "",
             allow_multiple=False,
             file_types=types_tuple,
         )
@@ -99,6 +104,7 @@ class CoreBridge:
         self,
         default_filename: str = "Untitled",
         file_types: list[str] | None = None,
+        directory: str | None = None,
     ) -> str | None:
         """Show native Ubuntu save file chooser and return the chosen path."""
         if self._window is None:
@@ -108,6 +114,7 @@ class CoreBridge:
         types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
         selection = self._window.create_file_dialog(
             webview.SAVE_DIALOG,
+            directory=directory or "",
             save_filename=default_filename,
             file_types=types_tuple,
         )
