@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
     initial_file = Path(args.file).expanduser().resolve() if args.file else None
 
-    title_prefix = initial_file.name if initial_file else "Untitled"
+    title_prefix = initial_file.name if initial_file else "Untitled.docx"
     bridge = WriterBridge(initial_file=initial_file)
     run_window(
         app_id="writer",

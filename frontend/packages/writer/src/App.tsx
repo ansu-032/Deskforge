@@ -1,82 +1,232 @@
-import { useEffect, useState } from "react";
-import {
-  applyTheme,
-  type PywebviewApi,
-  waitForDesktopApi,
-  type WriterContext,
-} from "@deskforge/core-ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import TextAlign from "@tiptap/extension-text-align";
+import Underline from "@tiptap/extension-underline";
+import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
+import { Toolbar } from "./components/Toolbar";
+import type { SaveDocumentResult, WriterBridgeApi } from "./types";
+
+function countStats(text: string): { words: number; chars: number } {
+  const trimmed = text.trim();
+  return {
+    words: trimmed ? trimmed.split(/\s+/).length : 0,
+    chars: text.length,
+  };
+}
 
 export function App() {
-  const [api, setApi] = useState<PywebviewApi | null>(null);
-  const [context, setContext] = useState<WriterContext>({
-    app_id: "writer",
-    file_path: null,
-    file_name: "Untitled.docx",
+  const [api, setApi] = useState<WriterBridgeApi | null>(null);
+  const [filePath, setFilePath] = useState<string | null>(null);
+  const [fileName, setFileName] = useState<string>("Untitled.docx");
+  const [isDirty, setIsDirty] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
+
+  const apiRef = useRef<WriterBridgeApi | null>(null);
+  const dirtyRef = useRef<boolean>(false);
+  const suppressUpdateRef = useRef<boolean>(false);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+      }),
+      Underline,
+      TextAlign.configure({
+        types: ["heading", "paragraph"],
+      }),
+    ],
+    content: {
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    },
+    onUpdate: ({ editor: activeEditor }) => {
+      setStats(countStats(activeEditor.getText()));
+      if (suppressUpdateRef.current) {
+        return;
+      }
+      if (!dirtyRef.current) {
+        dirtyRef.current = true;
+        setIsDirty(true);
+        void apiRef.current?.set_dirty(true);
+      }
+    },
   });
 
   useEffect(() => {
     let active = true;
     waitForDesktopApi().then(async (desktopApi) => {
-      if (!active || !desktopApi) return;
-      setApi(desktopApi);
-      const [config, initial] = await Promise.all([
-        desktopApi.get_config(),
-        desktopApi.get_initial_context ? desktopApi.get_initial_context() : Promise.resolve(null),
-      ]);
-      if (!active) return;
-      applyTheme(config.theme);
-      if (initial) {
-        setContext(initial);
+      if (!active || !desktopApi || !editor) return;
+      const writerApi = desktopApi as WriterBridgeApi;
+      apiRef.current = writerApi;
+      setApi(writerApi);
+
+      try {
+        const [config, loaded] = await Promise.all([
+          writerApi.get_config(),
+          writerApi.load_document(),
+        ]);
+        if (!active) return;
+
+        applyTheme(config.theme);
+        setFilePath(loaded.file_path);
+        setFileName(loaded.file_name);
+
+        suppressUpdateRef.current = true;
+        editor.commands.setContent(loaded.doc, false);
+        suppressUpdateRef.current = false;
+
+        dirtyRef.current = false;
+        setIsDirty(false);
+        setStats(countStats(editor.getText()));
+
+        if (!loaded.ok && loaded.error) {
+          setError(loaded.error);
+        }
+      } catch (err) {
+        suppressUpdateRef.current = false;
+        setError(err instanceof Error ? err.message : "Failed to initialize Deskforge Writer.");
       }
     });
+
     return () => {
       active = false;
     };
+  }, [editor]);
+
+  const applySaveResult = useCallback((result: SaveDocumentResult) => {
+    if (result.cancelled) {
+      return;
+    }
+    if (!result.ok) {
+      setError(result.error ?? "Failed to save document.");
+      return;
+    }
+    setError(null);
+    if (result.file_path !== undefined) {
+      setFilePath(result.file_path);
+    }
+    if (result.file_name !== undefined) {
+      setFileName(result.file_name);
+    }
+    dirtyRef.current = false;
+    setIsDirty(false);
   }, []);
 
-  async function handleNewWindow() {
+  const handleSave = useCallback(async () => {
+    if (!api || !editor || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await api.save_document(editor.getJSON());
+      applySaveResult(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save document.");
+    } finally {
+      setSaving(false);
+    }
+  }, [api, editor, saving, applySaveResult]);
+
+  const handleSaveAs = useCallback(async () => {
+    if (!api || !editor || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await api.save_document_as(editor.getJSON());
+      applySaveResult(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save document.");
+    } finally {
+      setSaving(false);
+    }
+  }, [api, editor, saving, applySaveResult]);
+
+  const handleNewWindow = useCallback(async () => {
     if (!api) return;
     await api.open_app("writer");
-  }
+  }, [api]);
 
-  async function handleOpenDocx() {
+  const handleOpen = useCallback(async () => {
     if (!api) return;
     const chosen = await api.open_file_dialog(["Word Documents (*.docx)"]);
     if (chosen) {
       await api.open_app("writer", chosen);
     }
-  }
+  }, [api]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+
+      if (key === "s" && event.shiftKey) {
+        event.preventDefault();
+        void handleSaveAs();
+      } else if (key === "s") {
+        event.preventDefault();
+        void handleSave();
+      } else if (key === "o") {
+        event.preventDefault();
+        void handleOpen();
+      } else if (key === "n") {
+        event.preventDefault();
+        void handleNewWindow();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleNewWindow, handleOpen, handleSave, handleSaveAs]);
 
   return (
     <div className="df-writer">
-      <header className="df-writer-topbar">
-        <div className="df-writer-doc-info">
-          <span className="df-writer-app-name">Deskforge Writer</span>
-          <span className="df-writer-filename">{context.file_name}</span>
+      <header className="df-writer-header">
+        <div className="df-writer-titlebar">
+          <div className="df-writer-doc-info">
+            <span className="df-writer-app-name">Deskforge Writer</span>
+            <span className="df-writer-filename">
+              {fileName}
+              {isDirty ? " *" : ""}
+            </span>
+          </div>
+          <span className="df-writer-save-state">
+            {saving ? "Saving..." : isDirty ? "Unsaved changes" : "Saved locally"}
+          </span>
         </div>
 
-        <div className="df-writer-actions">
-          <button type="button" className="df-tool-btn" disabled={!api} onClick={handleNewWindow}>
-            New Window
-          </button>
-          <button type="button" className="df-tool-btn" disabled={!api} onClick={handleOpenDocx}>
-            Open .docx...
-          </button>
-        </div>
+        <Toolbar
+          editor={editor}
+          hasBridge={Boolean(api)}
+          saving={saving}
+          onNewWindow={() => void handleNewWindow()}
+          onOpen={() => void handleOpen()}
+          onSave={() => void handleSave()}
+          onSaveAs={() => void handleSaveAs()}
+        />
+
+        {error && (
+          <div className="df-writer-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="df-error-dismiss" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
       </header>
 
       <main className="df-writer-workspace">
         <div className="df-writer-page">
-          <p className="df-writer-placeholder-note">
-            Deskforge Writer shell ready
-            {context.file_path ? ` — Target file: ${context.file_path}` : "."}
-          </p>
+          <EditorContent editor={editor} className="df-editor-content" />
         </div>
       </main>
 
       <footer className="df-writer-statusbar">
-        <span>Offline Local Mode</span>
-        <span>{context.file_path ?? "Unsaved document"}</span>
+        <span>
+          {stats.words} {stats.words === 1 ? "word" : "words"} · {stats.chars} chars
+        </span>
+        <span className="df-writer-path">{filePath ?? "Unsaved document"}</span>
       </footer>
     </div>
   );

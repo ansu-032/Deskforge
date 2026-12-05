@@ -16,6 +16,15 @@ from deskforge_core.registry import discover_apps, launch_app, resolve_app_for_f
 logger = logging.getLogger(__name__)
 
 
+def _normalize_dialog_result(selection: Any) -> str | None:
+    """Normalize pywebview file dialog return values across platforms."""
+    if not selection:
+        return None
+    if isinstance(selection, (list, tuple)):
+        return str(selection[0]) if selection else None
+    return str(selection)
+
+
 class CoreBridge:
     """Common desktop API exposed to every Deskforge frontend window."""
 
@@ -30,6 +39,13 @@ class CoreBridge:
     def attach_window(self, window: Any) -> None:
         """Bind the active pywebview window once created."""
         self._window = window
+
+    def set_window_title(self, title: str) -> bool:
+        """Update the native window title if attached."""
+        if self._window is None:
+            return False
+        self._window.set_title(title)
+        return True
 
     def get_app_info(self) -> dict[str, object]:
         return {
@@ -61,7 +77,7 @@ class CoreBridge:
         return {"ok": True, "app_id": app_id}
 
     def open_file_dialog(self, file_types: list[str] | None = None) -> str | None:
-        """Show native Ubuntu file chooser and open the selected file."""
+        """Show native Ubuntu file chooser and return the selected path."""
         if self._window is None:
             return None
         import webview
@@ -72,9 +88,25 @@ class CoreBridge:
             allow_multiple=False,
             file_types=types_tuple,
         )
-        if not selection:
+        return _normalize_dialog_result(selection)
+
+    def save_file_dialog(
+        self,
+        default_filename: str = "Untitled",
+        file_types: list[str] | None = None,
+    ) -> str | None:
+        """Show native Ubuntu save file chooser and return the chosen path."""
+        if self._window is None:
             return None
-        return str(selection[0])
+        import webview
+
+        types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
+        selection = self._window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            save_filename=default_filename,
+            file_types=types_tuple,
+        )
+        return _normalize_dialog_result(selection)
 
     def open_document_from_home(self) -> dict[str, object]:
         """Pick a local document and launch its matching Deskforge app window."""

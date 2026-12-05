@@ -16,6 +16,8 @@ export interface PywebviewApi {
   remove_recent_file(file_path: string): Promise<boolean>;
   open_app(app_id: string, file_path?: string | null): Promise<{ ok: boolean; app_id: string }>;
   open_file_dialog(file_types?: string[] | null): Promise<string | null>;
+  save_file_dialog(default_filename?: string, file_types?: string[] | null): Promise<string | null>;
+  set_window_title(title: string): Promise<boolean>;
   open_document_from_home(): Promise<OpenDocumentResult>;
   get_initial_context?: () => Promise<WriterContext>;
 }

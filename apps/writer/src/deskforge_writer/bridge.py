@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from typing import Any
 
 from deskforge_core.window import CoreBridge
+from deskforge_writer.docx_io import empty_document, read_docx, write_docx
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_docx_extension(path: Path) -> Path:
+    if path.suffix.lower() != ".docx":
+        return path.with_suffix(f"{path.suffix}.docx" if path.suffix else ".docx")
+    return path
 
 
 class WriterBridge(CoreBridge):
@@ -12,13 +23,106 @@ class WriterBridge(CoreBridge):
 
     def __init__(self, initial_file: Path | None = None) -> None:
         super().__init__(app_id="writer")
-        self._initial_file = initial_file
+        self._current_file: Path | None = initial_file
+        self._is_dirty = False
         if initial_file is not None and initial_file.exists():
             self._recent_store.record_open(initial_file, app_id="writer")
+
+    def _window_title(self) -> str:
+        name = self._current_file.name if self._current_file else "Untitled.docx"
+        prefix = "*" if self._is_dirty else ""
+        return f"{prefix}{name} — Deskforge Writer"
+
+    def _sync_window_title(self) -> None:
+        self.set_window_title(self._window_title())
 
     def get_initial_context(self) -> dict[str, object]:
         return {
             "app_id": "writer",
-            "file_path": str(self._initial_file) if self._initial_file else None,
-            "file_name": self._initial_file.name if self._initial_file else "Untitled.docx",
+            "file_path": str(self._current_file) if self._current_file else None,
+            "file_name": self._current_file.name if self._current_file else "Untitled.docx",
         }
+
+    def load_document(self) -> dict[str, Any]:
+        """Load the initial .docx file or return an empty document."""
+        if self._current_file is None:
+            return {
+                "ok": True,
+                "file_path": None,
+                "file_name": "Untitled.docx",
+                "doc": empty_document(),
+            }
+
+        if not self._current_file.exists():
+            return {
+                "ok": False,
+                "error": f"File not found: {self._current_file}",
+                "file_path": str(self._current_file),
+                "file_name": self._current_file.name,
+                "doc": empty_document(),
+            }
+
+        try:
+            doc_json = read_docx(self._current_file)
+            self._recent_store.record_open(self._current_file, app_id="writer")
+            self._is_dirty = False
+            self._sync_window_title()
+            return {
+                "ok": True,
+                "file_path": str(self._current_file),
+                "file_name": self._current_file.name,
+                "doc": doc_json,
+            }
+        except Exception as exc:
+            logger.exception("Failed to read .docx at %s", self._current_file)
+            return {
+                "ok": False,
+                "error": f"Could not open document: {exc}",
+                "file_path": str(self._current_file),
+                "file_name": self._current_file.name,
+                "doc": empty_document(),
+            }
+
+    def set_dirty(self, dirty: bool) -> bool:
+        """Update dirty state and reflect unsaved marker in window title."""
+        self._is_dirty = bool(dirty)
+        self._sync_window_title()
+        return self._is_dirty
+
+    def save_document(self, doc_json: dict[str, Any]) -> dict[str, Any]:
+        """Save to the active .docx file, prompting Save As if untitled."""
+        if self._current_file is None:
+            return self.save_document_as(doc_json)
+        return self._write_to_path(doc_json, self._current_file)
+
+    def save_document_as(self, doc_json: dict[str, Any]) -> dict[str, Any]:
+        """Prompt for a target .docx path and save atomically."""
+        default_name = self._current_file.name if self._current_file else "Untitled.docx"
+        chosen = self.save_file_dialog(
+            default_filename=default_name,
+            file_types=["Word Documents (*.docx)"],
+        )
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+
+        target = _ensure_docx_extension(Path(chosen).expanduser().resolve())
+        return self._write_to_path(doc_json, target)
+
+    def _write_to_path(self, doc_json: dict[str, Any], target: Path) -> dict[str, Any]:
+        try:
+            write_docx(doc_json, target)
+            self._current_file = target
+            self._is_dirty = False
+            self._recent_store.record_open(target, app_id="writer")
+            self._sync_window_title()
+            return {
+                "ok": True,
+                "file_path": str(target),
+                "file_name": target.name,
+            }
+        except Exception as exc:
+            logger.exception("Failed to write .docx at %s", target)
+            return {
+                "ok": False,
+                "error": f"Could not save document: {exc}",
+            }
