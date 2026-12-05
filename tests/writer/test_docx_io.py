@@ -401,3 +401,66 @@ def test_docx_roundtrip_table_dimensions(tmp_path: Path) -> None:
 
     assert tbl["attrs"] == {"tableWidthPx": 420}
     assert tbl["content"][0]["attrs"] == {"rowHeightPx": 60}
+
+
+def test_docx_roundtrip_hyperlinks_and_images(tmp_path: Path) -> None:
+    import base64
+
+    # 1x1 valid PNG pixel
+    png_bytes = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+X8QAAAAASUVORK5CYII="
+    )
+    data_url = f"data:image/png;base64,{base64.b64encode(png_bytes).decode('ascii')}"
+
+    target = tmp_path / "media.docx"
+    media_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Visit "},
+                    {
+                        "type": "text",
+                        "text": "Deskforge",
+                        "marks": [
+                            {"type": "bold"},
+                            {"type": "link", "attrs": {"href": "https://example.com"}},
+                        ],
+                    },
+                ],
+            },
+            {
+                "type": "richImage",
+                "attrs": {
+                    "src": data_url,
+                    "alt": "pixel.png",
+                    "widthPx": 320,
+                    "heightPx": 180,
+                    "align": "center",
+                    "fitMode": "cover",
+                    "placement": "background",
+                    "bgOpacity": 0.3,
+                },
+            },
+        ],
+    }
+
+    write_docx(media_doc, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert blocks[0]["type"] == "paragraph"
+    link_run = blocks[0]["content"][1]
+    assert link_run["text"] == "Deskforge"
+    assert {"type": "bold"} in link_run["marks"]
+    assert {"type": "link", "attrs": {"href": "https://example.com"}} in link_run["marks"]
+
+    assert blocks[1]["type"] == "richImage"
+    img_attrs = blocks[1]["attrs"]
+    assert img_attrs["src"].startswith("data:image/png;base64,")
+    assert img_attrs["alt"] == "pixel.png"
+    assert img_attrs["widthPx"] == 320
+    assert img_attrs["heightPx"] == 180
+    assert img_attrs["placement"] == "background"
+    assert img_attrs["bgOpacity"] == 0.3

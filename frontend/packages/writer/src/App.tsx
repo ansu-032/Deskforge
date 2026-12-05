@@ -4,6 +4,7 @@ import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
 import Highlight from "@tiptap/extension-highlight";
 import StarterKit from "@tiptap/starter-kit";
+import Link from "@tiptap/extension-link";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import TaskItem from "@tiptap/extension-task-item";
@@ -14,6 +15,7 @@ import Underline from "@tiptap/extension-underline";
 import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
 import { EditorContextMenu, type ContextMenuState } from "./components/EditorContextMenu";
 import { FindReplaceBar } from "./components/FindReplaceBar";
+import { ImageBar } from "./components/ImageBar";
 import { Ruler } from "./components/Ruler";
 import { TableBar } from "./components/TableBar";
 import { TableResizeOverlay } from "./components/TableResizeOverlay";
@@ -23,7 +25,9 @@ import { FontSize } from "./extensions/fontSize";
 import { LineHeight } from "./extensions/lineHeight";
 import { ParagraphIndent } from "./extensions/paragraphIndent";
 import { ResizableTable, ResizableTableRow } from "./extensions/resizableTable";
+import { RichImage } from "./extensions/richImage";
 import { StyledBulletList, StyledOrderedList } from "./extensions/styledLists";
+import { prepareDocumentForDocx } from "./utils/bakeImage";
 import type { SaveDocumentResult, WriterBridgeApi } from "./types";
 
 function countStats(text: string): { words: number; chars: number } {
@@ -46,6 +50,7 @@ export function App() {
   const [showReplace, setShowReplace] = useState<boolean>(false);
   const [findInitialQuery, setFindInitialQuery] = useState<string>("");
   const [findFocusId, setFindFocusId] = useState<number>(0);
+  const [linkRequestId, setLinkRequestId] = useState<number>(0);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
@@ -72,6 +77,15 @@ export function App() {
       ResizableTableRow,
       TableHeader,
       TableCell,
+      RichImage,
+      Link.configure({
+        openOnClick: false,
+        autolink: true,
+        linkOnPaste: true,
+        HTMLAttributes: {
+          class: "df-doc-link",
+        },
+      }),
       Underline,
       TextStyle,
       FontFamily,
@@ -169,7 +183,8 @@ export function App() {
     setSaving(true);
     setError(null);
     try {
-      const result = await api.save_document(editor.getJSON());
+      const prepared = await prepareDocumentForDocx(editor.getJSON());
+      const result = await api.save_document(prepared);
       applySaveResult(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save document.");
@@ -183,7 +198,8 @@ export function App() {
     setSaving(true);
     setError(null);
     try {
-      const result = await api.save_document_as(editor.getJSON());
+      const prepared = await prepareDocumentForDocx(editor.getJSON());
+      const result = await api.save_document_as(prepared);
       applySaveResult(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save document.");
@@ -191,6 +207,60 @@ export function App() {
       setSaving(false);
     }
   }, [api, editor, saving, applySaveResult]);
+
+  const handleInsertImage = useCallback(async () => {
+    if (!api || !editor) return;
+    setError(null);
+    const picked = await api.pick_image_file();
+    if (!picked.ok) {
+      if (!picked.cancelled && picked.error) {
+        setError(picked.error);
+      }
+      return;
+    }
+    if (picked.data_url) {
+      editor
+        .chain()
+        .focus()
+        .insertRichImage({
+          src: picked.data_url,
+          alt: picked.name ?? "",
+        })
+        .run();
+    }
+  }, [api, editor]);
+
+  const handleReplaceImage = useCallback(async () => {
+    if (!api || !editor) return;
+    setError(null);
+    const picked = await api.pick_image_file();
+    if (!picked.ok) {
+      if (!picked.cancelled && picked.error) {
+        setError(picked.error);
+      }
+      return;
+    }
+    if (picked.data_url) {
+      editor
+        .chain()
+        .focus()
+        .updateAttributes("richImage", {
+          src: picked.data_url,
+          alt: picked.name ?? "",
+          zoom: 1,
+          panX: 50,
+          panY: 50,
+        })
+        .run();
+    }
+  }, [api, editor]);
+
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void api?.open_external_url(url);
+    },
+    [api],
+  );
 
   const handleNewWindow = useCallback(async () => {
     if (!api) return;
@@ -250,6 +320,9 @@ export function App() {
       } else if (key === "h") {
         event.preventDefault();
         openFindBar(true);
+      } else if (key === "k") {
+        event.preventDefault();
+        setLinkRequestId((prev) => prev + 1);
       }
     }
 
@@ -278,10 +351,13 @@ export function App() {
           hasBridge={Boolean(api)}
           saving={saving}
           findOpen={findOpen}
+          linkRequestId={linkRequestId}
           onNewWindow={() => void handleNewWindow()}
           onOpen={() => void handleOpen()}
           onSave={() => void handleSave()}
           onSaveAs={() => void handleSaveAs()}
+          onInsertImage={() => void handleInsertImage()}
+          onOpenUrl={handleOpenExternalUrl}
           onToggleFind={() => {
             if (findOpen) {
               editor?.commands.clearFindSearch();
@@ -304,6 +380,12 @@ export function App() {
 
         <TableBar editor={editor} />
 
+        <ImageBar
+          editor={editor}
+          hasBridge={Boolean(api)}
+          onReplaceImage={() => void handleReplaceImage()}
+        />
+
         {error && (
           <div className="df-writer-error" role="alert">
             <span>{error}</span>
@@ -319,6 +401,15 @@ export function App() {
         <div
           ref={pageRef}
           className="df-writer-page"
+          onClick={(event) => {
+            if (!(event.ctrlKey || event.metaKey)) return;
+            const anchor = (event.target as Element | null)?.closest("a.df-doc-link");
+            const href = anchor?.getAttribute("href");
+            if (href) {
+              event.preventDefault();
+              handleOpenExternalUrl(href);
+            }
+          }}
           onContextMenu={(event) => {
             if (!editor) return;
             event.preventDefault();

@@ -10,7 +10,9 @@ import {
   ChecklistIcon,
   ClearFormatIcon,
   HighlightIcon,
+  ImageIcon,
   LineSpacingIcon,
+  LinkIcon,
   NumberedListIcon,
   RedoIcon,
   SearchIcon,
@@ -23,10 +25,13 @@ interface ToolbarProps {
   hasBridge: boolean;
   saving: boolean;
   findOpen: boolean;
+  linkRequestId: number;
   onNewWindow: () => void;
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onInsertImage: () => void;
+  onOpenUrl: (url: string) => void;
   onToggleFind: () => void;
 }
 
@@ -549,15 +554,151 @@ function TableInsertMenu({
   );
 }
 
+function normalizeHref(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^(https?:\/\/|mailto:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
+function LinkMenu({
+  editor,
+  requestId,
+  onOpenUrl,
+}: {
+  editor: Editor | null;
+  requestId: number;
+  onOpenUrl: (url: string) => void;
+}) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+  const [urlInput, setUrlInput] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeHref = editor ? (editor.getAttributes("link").href as string | undefined) : undefined;
+  const isActive = Boolean(editor?.isActive("link"));
+
+  useEffect(() => {
+    if (requestId > 0 && editor) {
+      const href = (editor.getAttributes("link").href as string | undefined) ?? "";
+      setUrlInput(href);
+      setOpen(true);
+      window.setTimeout(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }, 0);
+    }
+  }, [requestId, editor, setOpen]);
+
+  function handleOpenPopover() {
+    if (!editor) return;
+    setUrlInput(activeHref ?? "");
+    setOpen((prev) => !prev);
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 0);
+  }
+
+  function handleApply(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editor) return;
+    const normalized = normalizeHref(urlInput);
+    if (!normalized) {
+      editor.chain().focus().unsetLink().run();
+      setOpen(false);
+      return;
+    }
+
+    const { from, to } = editor.state.selection;
+    if (to > from || isActive) {
+      editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "text",
+          text: urlInput.trim(),
+          marks: [{ type: "link", attrs: { href: normalized } }],
+        })
+        .run();
+    }
+    setOpen(false);
+  }
+
+  return (
+    <div className="df-dropdown" ref={containerRef}>
+      <button
+        type="button"
+        aria-label="Insert or edit link"
+        aria-expanded={open}
+        title="Insert Link (Ctrl+K)"
+        className={`df-tool-btn df-icon-btn ${isActive ? "is-active" : ""}`}
+        disabled={!editor}
+        onClick={handleOpenPopover}
+      >
+        <LinkIcon />
+      </button>
+
+      {open && (
+        <form className="df-link-popover" onSubmit={handleApply}>
+          <input
+            ref={inputRef}
+            type="text"
+            className="df-link-input"
+            placeholder="https://example.com"
+            aria-label="Link URL"
+            value={urlInput}
+            onChange={(event) => setUrlInput(event.target.value)}
+          />
+          <div className="df-link-actions">
+            <button type="submit" className="df-tool-btn df-tool-btn-primary">
+              Apply
+            </button>
+            {activeHref && (
+              <>
+                <button
+                  type="button"
+                  className="df-tool-btn"
+                  onClick={() => {
+                    onOpenUrl(activeHref);
+                    setOpen(false);
+                  }}
+                >
+                  Open
+                </button>
+                <button
+                  type="button"
+                  className="df-tool-btn df-tool-btn-danger"
+                  onClick={() => {
+                    editor?.chain().focus().extendMarkRange("link").unsetLink().run();
+                    setOpen(false);
+                  }}
+                >
+                  Remove
+                </button>
+              </>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function Toolbar({
   editor,
   hasBridge,
   saving,
   findOpen,
+  linkRequestId,
   onNewWindow,
   onOpen,
   onSave,
   onSaveAs,
+  onInsertImage,
+  onOpenUrl,
   onToggleFind,
 }: ToolbarProps) {
   const textStyleAttrs = editor ? editor.getAttributes("textStyle") : {};
@@ -946,6 +1087,17 @@ export function Toolbar({
       <span className="df-tool-divider" />
 
       <div className="df-tool-group">
+        <LinkMenu editor={editor} requestId={linkRequestId} onOpenUrl={onOpenUrl} />
+        <button
+          type="button"
+          aria-label="Insert image"
+          className="df-tool-btn df-icon-btn"
+          disabled={!editor || !hasBridge}
+          title="Insert Image"
+          onClick={onInsertImage}
+        >
+          <ImageIcon />
+        </button>
         <TableInsertMenu
           disabled={!editor}
           active={Boolean(editor?.isActive("table"))}

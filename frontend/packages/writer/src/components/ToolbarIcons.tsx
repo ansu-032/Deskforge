@@ -173,3 +173,22 @@ export function TableIcon() {
     </BaseIcon>
   );
 }
+
+export function LinkIcon() {
+  return (
+    <BaseIcon>
+      <path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1" />
+      <path d="M9.5 6.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1" />
+    </BaseIcon>
+  );
+}
+
+export function ImageIcon() {
+  return (
+    <BaseIcon>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.2" />
+      <circle cx="5.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
+      <path d="m2.5 11.8 3.2-3.2 2.4 2.4 2.2-2.2 3.2 3" />
+    </BaseIcon>
+  );
+}

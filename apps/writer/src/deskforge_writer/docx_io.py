@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import os
 import re
 import tempfile
@@ -10,6 +13,7 @@ from typing import Any
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.table import CT_Tbl
@@ -17,6 +21,7 @@ from docx.oxml.text.paragraph import CT_P
 from docx.shared import Length, Pt, RGBColor
 from docx.table import Table
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 _ALIGN_FROM_DOCX: dict[WD_ALIGN_PARAGRAPH, str] = {
     WD_ALIGN_PARAGRAPH.LEFT: "left",
@@ -147,47 +152,158 @@ def empty_document() -> dict[str, Any]:
     }
 
 
-def _extract_inline_nodes(paragraph: Paragraph) -> list[dict[str, Any]]:
-    """Convert python-docx runs into TipTap inline text and hardBreak nodes."""
+_EMU_PER_PX = 9525
+_DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", re.DOTALL)
+_DESKFORGE_IMG_META_PREFIX = "deskforge-img:"
+
+
+def _decode_image_data_url(data_url: object) -> bytes | None:
+    if not isinstance(data_url, str):
+        return None
+    match = _DATA_URL_RE.match(data_url.strip())
+    if not match:
+        return None
+    try:
+        return base64.b64decode(match.group(2))
+    except Exception:
+        return None
+
+
+def _extract_run_inline_nodes(
+    run: Run,
+    extra_marks: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert a single python-docx Run into TipTap inline text/hardBreak nodes."""
+    if not run.text:
+        return []
+
+    marks: list[dict[str, Any]] = []
+    if run.bold is True:
+        marks.append({"type": "bold"})
+    if run.italic is True:
+        marks.append({"type": "italic"})
+    if run.underline is True and not extra_marks:
+        marks.append({"type": "underline"})
+
+    text_style_attrs: dict[str, str] = {}
+    if run.font.name:
+        text_style_attrs["fontFamily"] = run.font.name
+    if run.font.size is not None:
+        text_style_attrs["fontSize"] = _format_pt_size(float(run.font.size.pt))
+    if run.font.color is not None and run.font.color.rgb is not None:
+        rgb_hex = f"#{str(run.font.color.rgb).lower()}"
+        if not (extra_marks and rgb_hex == "#1d5bd6"):
+            text_style_attrs["color"] = rgb_hex
+    if text_style_attrs:
+        marks.append({"type": "textStyle", "attrs": text_style_attrs})
+
+    if run.font.highlight_color is not None:
+        hl_hex = _HIGHLIGHT_FROM_DOCX.get(run.font.highlight_color)
+        if hl_hex:
+            marks.append({"type": "highlight", "attrs": {"color": hl_hex}})
+
+    if extra_marks:
+        marks.extend(dict(m) for m in extra_marks)
+
     nodes: list[dict[str, Any]] = []
-    for run in paragraph.runs:
-        if not run.text:
-            continue
-
-        marks: list[dict[str, Any]] = []
-        if run.bold is True:
-            marks.append({"type": "bold"})
-        if run.italic is True:
-            marks.append({"type": "italic"})
-        if run.underline is True:
-            marks.append({"type": "underline"})
-
-        text_style_attrs: dict[str, str] = {}
-        if run.font.name:
-            text_style_attrs["fontFamily"] = run.font.name
-        if run.font.size is not None:
-            text_style_attrs["fontSize"] = _format_pt_size(float(run.font.size.pt))
-        if run.font.color is not None and run.font.color.rgb is not None:
-            text_style_attrs["color"] = f"#{str(run.font.color.rgb).lower()}"
-        if text_style_attrs:
-            marks.append({"type": "textStyle", "attrs": text_style_attrs})
-
-        if run.font.highlight_color is not None:
-            hl_hex = _HIGHLIGHT_FROM_DOCX.get(run.font.highlight_color)
-            if hl_hex:
-                marks.append({"type": "highlight", "attrs": {"color": hl_hex}})
-
-        parts = run.text.split("\n")
-        for idx, part in enumerate(parts):
-            if part:
-                node: dict[str, Any] = {"type": "text", "text": part}
-                if marks:
-                    node["marks"] = [dict(m) for m in marks]
-                nodes.append(node)
-            if idx < len(parts) - 1:
-                nodes.append({"type": "hardBreak"})
-
+    parts = run.text.split("\n")
+    for idx, part in enumerate(parts):
+        if part:
+            node: dict[str, Any] = {"type": "text", "text": part}
+            if marks:
+                node["marks"] = [dict(m) for m in marks]
+            nodes.append(node)
+        if idx < len(parts) - 1:
+            nodes.append({"type": "hardBreak"})
     return nodes
+
+
+def _extract_image_from_run(
+    paragraph: Paragraph,
+    r_el: Any,
+    align: str | None,
+) -> dict[str, Any] | None:
+    """Extract an embedded drawing image from a <w:r> element into a richImage node."""
+    blip = r_el.find(f".//{qn('a:blip')}")
+    if blip is None:
+        return None
+    embed_id = blip.get(qn("r:embed"))
+    if not embed_id:
+        return None
+
+    part = paragraph.part.related_parts.get(embed_id)
+    if part is None:
+        return None
+
+    content_type = getattr(part, "content_type", "image/png") or "image/png"
+    b64 = base64.b64encode(part.blob).decode("ascii")
+    attrs: dict[str, Any] = {
+        "src": f"data:{content_type};base64,{b64}",
+        "align": align or "center",
+        "filter": "none",
+        "fitMode": "contain",
+        "zoom": 1,
+        "panX": 50,
+        "panY": 50,
+        "placement": "inline",
+        "bgOpacity": 0.25,
+    }
+
+    extent = r_el.find(f".//{qn('wp:extent')}")
+    if extent is not None:
+        cx = extent.get("cx")
+        cy = extent.get("cy")
+        if cx and cx.isdigit():
+            attrs["widthPx"] = max(48, round(int(cx) / _EMU_PER_PX))
+        if cy and cy.isdigit():
+            attrs["heightPx"] = max(32, round(int(cy) / _EMU_PER_PX))
+
+    doc_pr = r_el.find(f".//{qn('wp:docPr')}")
+    if doc_pr is not None:
+        descr = doc_pr.get("descr")
+        if descr:
+            attrs["alt"] = descr
+        title = doc_pr.get("title") or ""
+        if title.startswith(_DESKFORGE_IMG_META_PREFIX):
+            try:
+                meta = json.loads(title[len(_DESKFORGE_IMG_META_PREFIX) :])
+                if isinstance(meta, dict):
+                    for key in ("placement", "bgOpacity", "fitMode", "filter"):
+                        if key in meta:
+                            attrs[key] = meta[key]
+            except json.JSONDecodeError:
+                pass
+
+    return {"type": "richImage", "attrs": attrs}
+
+
+def _extract_paragraph_content(
+    paragraph: Paragraph,
+    align: str | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract inline nodes (including hyperlinks) and embedded image blocks from a paragraph."""
+    inline_nodes: list[dict[str, Any]] = []
+    image_blocks: list[dict[str, Any]] = []
+
+    for child in paragraph._p.iterchildren():
+        if child.tag == qn("w:r"):
+            img_node = _extract_image_from_run(paragraph, child, align)
+            if img_node is not None:
+                image_blocks.append(img_node)
+            inline_nodes.extend(_extract_run_inline_nodes(Run(child, paragraph)))
+        elif child.tag == qn("w:hyperlink"):
+            r_id = child.get(qn("r:id"))
+            href: str | None = None
+            if r_id and r_id in paragraph.part.rels:
+                href = paragraph.part.rels[r_id].target_ref
+            link_marks = [{"type": "link", "attrs": {"href": href}}] if href else None
+            for sub in child.iterchildren():
+                if sub.tag == qn("w:r"):
+                    inline_nodes.extend(
+                        _extract_run_inline_nodes(Run(sub, paragraph), extra_marks=link_marks)
+                    )
+
+    return inline_nodes, image_blocks
 
 
 def _detect_list_info(doc: Any, paragraph: Paragraph) -> tuple[str, str] | None:
@@ -340,9 +456,14 @@ def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[
             active_list_sig = None
 
     for paragraph in paragraphs:
-        inline = _extract_inline_nodes(paragraph)
         attrs = _paragraph_attrs(paragraph)
+        inline, image_blocks = _extract_paragraph_content(paragraph, attrs.get("textAlign"))
         list_info = _detect_list_info(doc, paragraph)
+
+        if image_blocks and not inline and list_info is None:
+            flush_list()
+            blocks.extend(image_blocks)
+            continue
 
         if list_info is None:
             checked = _strip_checkbox_prefix(inline)
@@ -408,6 +529,8 @@ def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[
         if inline:
             node["content"] = inline
         blocks.append(node)
+        if image_blocks:
+            blocks.extend(image_blocks)
 
     flush_list()
     return blocks
@@ -502,6 +625,60 @@ def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -
         paragraph.paragraph_format.right_indent = Pt(right_pt)
 
 
+def _apply_run_marks(
+    run: Run,
+    marks: list[Any],
+    *,
+    is_hyperlink: bool = False,
+) -> None:
+    has_explicit_color = False
+    for mark in marks:
+        if not isinstance(mark, dict):
+            continue
+        mark_type = mark.get("type")
+        attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+
+        if mark_type == "bold":
+            run.bold = True
+        elif mark_type == "italic":
+            run.italic = True
+        elif mark_type == "underline":
+            run.underline = True
+        elif mark_type == "textStyle":
+            font_family = attrs.get("fontFamily")
+            if isinstance(font_family, str) and font_family.strip():
+                run.font.name = font_family.strip()
+            pt_size = _parse_pt_size(attrs.get("fontSize"))
+            if pt_size is not None:
+                run.font.size = pt_size
+            rgb = _parse_hex_color(attrs.get("color"))
+            if rgb is not None:
+                run.font.color.rgb = rgb
+                has_explicit_color = True
+        elif mark_type == "highlight":
+            hl_raw = attrs.get("color")
+            if isinstance(hl_raw, str):
+                hl_index = _HIGHLIGHT_TO_DOCX.get(hl_raw.strip().lower(), WD_COLOR_INDEX.YELLOW)
+                run.font.highlight_color = hl_index
+
+    if is_hyperlink:
+        if not has_explicit_color:
+            run.font.color.rgb = RGBColor(0x1D, 0x5B, 0xD6)
+        if run.underline is None:
+            run.underline = True
+
+
+def _extract_link_href(marks: list[Any]) -> str | None:
+    for mark in marks:
+        if isinstance(mark, dict) and mark.get("type") == "link":
+            attrs = mark.get("attrs")
+            if isinstance(attrs, dict) and isinstance(attrs.get("href"), str):
+                href = attrs["href"].strip()
+                if href:
+                    return href
+    return None
+
+
 def _write_inline_nodes(paragraph: Paragraph, inline_nodes: list[dict[str, Any]] | None) -> None:
     if not inline_nodes:
         return
@@ -517,35 +694,22 @@ def _write_inline_nodes(paragraph: Paragraph, inline_nodes: list[dict[str, Any]]
         if not isinstance(text_val, str):
             continue
 
-        run = paragraph.add_run(text_val)
         marks = item.get("marks") or []
-        for mark in marks:
-            if not isinstance(mark, dict):
-                continue
-            mark_type = mark.get("type")
-            attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+        link_href = _extract_link_href(marks)
+        if link_href is not None:
+            r_id = paragraph.part.relate_to(link_href, RT.HYPERLINK, is_external=True)
+            r_el = OxmlElement("w:r")
+            run = Run(r_el, paragraph)
+            run.text = text_val
+            _apply_run_marks(run, marks, is_hyperlink=True)
 
-            if mark_type == "bold":
-                run.bold = True
-            elif mark_type == "italic":
-                run.italic = True
-            elif mark_type == "underline":
-                run.underline = True
-            elif mark_type == "textStyle":
-                font_family = attrs.get("fontFamily")
-                if isinstance(font_family, str) and font_family.strip():
-                    run.font.name = font_family.strip()
-                pt_size = _parse_pt_size(attrs.get("fontSize"))
-                if pt_size is not None:
-                    run.font.size = pt_size
-                rgb = _parse_hex_color(attrs.get("color"))
-                if rgb is not None:
-                    run.font.color.rgb = rgb
-            elif mark_type == "highlight":
-                hl_raw = attrs.get("color")
-                if isinstance(hl_raw, str):
-                    hl_index = _HIGHLIGHT_TO_DOCX.get(hl_raw.strip().lower(), WD_COLOR_INDEX.YELLOW)
-                    run.font.highlight_color = hl_index
+            hyperlink = OxmlElement("w:hyperlink")
+            hyperlink.set(qn("r:id"), r_id)
+            hyperlink.append(r_el)
+            paragraph._p.append(hyperlink)
+        else:
+            run = paragraph.add_run(text_val)
+            _apply_run_marks(run, marks)
 
 
 def _create_list_num_id(doc: Any, *, num_fmt: str, lvl_text: str) -> int:
@@ -776,6 +940,53 @@ def _write_table_block(doc: Any, table_node: dict[str, Any]) -> None:
                         para.add_run(fallback_text)
 
 
+def _write_image_block(doc: Any, image_node: dict[str, Any]) -> None:
+    """Embed a richImage block into the python-docx document."""
+    attrs = image_node.get("attrs") if isinstance(image_node.get("attrs"), dict) else {}
+    img_bytes = _decode_image_data_url(attrs.get("exportSrc") or attrs.get("src"))
+    if not img_bytes:
+        return
+
+    para = doc.add_paragraph()
+    align_key = attrs.get("align")
+    if isinstance(align_key, str) and align_key in _ALIGN_TO_DOCX:
+        para.alignment = _ALIGN_TO_DOCX[align_key]
+    else:
+        para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    raw_width = attrs.get("widthPx")
+    width_px = float(raw_width) if isinstance(raw_width, (int, float)) else 360.0
+    width_px = min(640.0, max(48.0, width_px))
+
+    raw_height = attrs.get("heightPx")
+    height_px = (
+        min(900.0, max(32.0, float(raw_height)))
+        if isinstance(raw_height, (int, float)) and raw_height > 0
+        else None
+    )
+
+    run = para.add_run()
+    pic_kwargs: dict[str, Any] = {"width": Pt(width_px * 0.75)}
+    if height_px is not None and attrs.get("fitMode") == "cover":
+        pic_kwargs["height"] = Pt(height_px * 0.75)
+    run.add_picture(io.BytesIO(img_bytes), **pic_kwargs)
+
+    doc_pr = run._r.find(f".//{qn('wp:docPr')}")
+    if doc_pr is not None:
+        alt = attrs.get("alt")
+        if isinstance(alt, str) and alt:
+            doc_pr.set("descr", alt)
+        meta: dict[str, Any] = {}
+        placement = attrs.get("placement")
+        if placement in ("inline", "cover", "background"):
+            meta["placement"] = placement
+        bg_opacity = attrs.get("bgOpacity")
+        if isinstance(bg_opacity, (int, float)):
+            meta["bgOpacity"] = round(float(bg_opacity), 2)
+        if meta:
+            doc_pr.set("title", _DESKFORGE_IMG_META_PREFIX + json.dumps(meta))
+
+
 def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
     """Write a TipTap/ProseMirror JSON document atomically to a .docx file."""
     target = Path(target_path)
@@ -810,6 +1021,8 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
                 _write_task_list_block(doc, block)
             elif block_type == "table":
                 _write_table_block(doc, block)
+            elif block_type == "richImage":
+                _write_image_block(doc, block)
             else:
                 fallback_text = _extract_plain_text(block)
                 if fallback_text:

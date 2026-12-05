@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import logging
+import mimetypes
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +110,38 @@ class WriterBridge(CoreBridge):
 
         target = _ensure_docx_extension(Path(chosen).expanduser().resolve())
         return self._write_to_path(doc_json, target)
+
+    def pick_image_file(self) -> dict[str, Any]:
+        """Prompt for a local image file and return a base64 data URL."""
+        chosen = self.open_file_dialog(["Image files (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)"])
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+
+        path = Path(chosen)
+        if not path.is_file():
+            return {"ok": False, "error": f"Image file not found: {path}"}
+
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            return {"ok": False, "error": f"Could not read image: {exc}"}
+
+        mime, _ = mimetypes.guess_type(path.name)
+        if not mime or not mime.startswith("image/"):
+            mime = "image/png"
+        b64 = base64.b64encode(raw).decode("ascii")
+        return {
+            "ok": True,
+            "name": path.name,
+            "data_url": f"data:{mime};base64,{b64}",
+        }
+
+    def open_external_url(self, url: str) -> bool:
+        """Open an http/https/mailto link in the system browser if explicitly clicked."""
+        trimmed = url.strip()
+        if not trimmed.startswith(("http://", "https://", "mailto:")):
+            return False
+        return webbrowser.open(trimmed)
 
     def _write_to_path(self, doc_json: dict[str, Any], target: Path) -> dict[str, Any]:
         try:
