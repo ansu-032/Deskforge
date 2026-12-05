@@ -94,3 +94,49 @@ def test_empty_docx_returns_single_paragraph(tmp_path: Path) -> None:
     write_docx(empty_document(), target)
     loaded = read_docx(target)
     assert loaded == {"type": "doc", "content": [{"type": "paragraph"}]}
+
+
+def test_docx_roundtrip_font_size_color_and_highlight(tmp_path: Path) -> None:
+    target = tmp_path / "styled.docx"
+    styled_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Styled",
+                        "marks": [
+                            {"type": "bold"},
+                            {
+                                "type": "textStyle",
+                                "attrs": {
+                                    "fontFamily": "Ubuntu",
+                                    "fontSize": "16pt",
+                                    "color": "#1d4ed8",
+                                },
+                            },
+                            {"type": "highlight", "attrs": {"color": "#fef08a"}},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    write_docx(styled_doc, target)
+    loaded = read_docx(target)
+    run_node = loaded["content"][0]["content"][0]
+
+    assert run_node["text"] == "Styled"
+    assert {"type": "bold"} in run_node["marks"]
+    assert {
+        "type": "textStyle",
+        "attrs": {
+            "fontFamily": "Ubuntu",
+            "fontSize": "16pt",
+            "color": "#1d4ed8",
+        },
+    } in run_node["marks"]
+    assert {"type": "highlight", "attrs": {"color": "#fef08a"}} in run_node["marks"]

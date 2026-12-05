@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
+import Color from "@tiptap/extension-color";
+import FontFamily from "@tiptap/extension-font-family";
+import Highlight from "@tiptap/extension-highlight";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
+import TextStyle from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
 import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
 import { Toolbar } from "./components/Toolbar";
+import { FontSize } from "./extensions/fontSize";
 import type { SaveDocumentResult, WriterBridgeApi } from "./types";
 
 function countStats(text: string): { words: number; chars: number } {
@@ -34,6 +39,13 @@ export function App() {
         heading: { levels: [1, 2, 3] },
       }),
       Underline,
+      TextStyle,
+      FontFamily,
+      FontSize,
+      Color,
+      Highlight.configure({
+        multicolor: true,
+      }),
       TextAlign.configure({
         types: ["heading", "paragraph"],
       }),

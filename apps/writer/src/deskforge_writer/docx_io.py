@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
+from docx.shared import Pt, RGBColor
 from docx.text.paragraph import Paragraph
 
 _ALIGN_FROM_DOCX: dict[WD_ALIGN_PARAGRAPH, str] = {
@@ -40,6 +42,70 @@ _ORDERED_NUM_FMTS = {
     "upperRoman",
 }
 
+_HIGHLIGHT_TO_DOCX: dict[str, WD_COLOR_INDEX] = {
+    "#fef08a": WD_COLOR_INDEX.YELLOW,
+    "#bbf7d0": WD_COLOR_INDEX.BRIGHT_GREEN,
+    "#bae6fd": WD_COLOR_INDEX.TURQUOISE,
+    "#fbcfe8": WD_COLOR_INDEX.PINK,
+    "#fecaca": WD_COLOR_INDEX.RED,
+    "#e5e7eb": WD_COLOR_INDEX.GRAY_25,
+}
+
+_HIGHLIGHT_FROM_DOCX: dict[WD_COLOR_INDEX, str] = {
+    WD_COLOR_INDEX.YELLOW: "#fef08a",
+    WD_COLOR_INDEX.DARK_YELLOW: "#fef08a",
+    WD_COLOR_INDEX.BRIGHT_GREEN: "#bbf7d0",
+    WD_COLOR_INDEX.GREEN: "#bbf7d0",
+    WD_COLOR_INDEX.TURQUOISE: "#bae6fd",
+    WD_COLOR_INDEX.TEAL: "#bae6fd",
+    WD_COLOR_INDEX.BLUE: "#bae6fd",
+    WD_COLOR_INDEX.PINK: "#fbcfe8",
+    WD_COLOR_INDEX.VIOLET: "#fbcfe8",
+    WD_COLOR_INDEX.RED: "#fecaca",
+    WD_COLOR_INDEX.DARK_RED: "#fecaca",
+    WD_COLOR_INDEX.GRAY_25: "#e5e7eb",
+    WD_COLOR_INDEX.GRAY_50: "#e5e7eb",
+}
+
+_RGB_FUNC_RE = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", re.I)
+
+
+def _parse_hex_color(value: object) -> RGBColor | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if raw.startswith("#") and len(raw) == 7:
+        try:
+            return RGBColor.from_string(raw[1:])
+        except ValueError:
+            return None
+    match = _RGB_FUNC_RE.match(raw)
+    if match:
+        r, g, b = (min(max(int(match.group(i)), 0), 255) for i in (1, 2, 3))
+        return RGBColor(r, g, b)
+    return None
+
+
+def _parse_pt_size(value: object) -> Pt | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.strip().lower()
+    if raw.endswith("pt"):
+        raw = raw[:-2].strip()
+    try:
+        num = float(raw)
+    except ValueError:
+        return None
+    if 4.0 <= num <= 200.0:
+        return Pt(num)
+    return None
+
+
+def _format_pt_size(pt_val: float) -> str:
+    if abs(pt_val - round(pt_val)) < 0.05:
+        return f"{int(round(pt_val))}pt"
+    return f"{pt_val:.1f}pt"
+
 
 def empty_document() -> dict[str, Any]:
     """Return a clean empty ProseMirror/TipTap document."""
@@ -56,13 +122,28 @@ def _extract_inline_nodes(paragraph: Paragraph) -> list[dict[str, Any]]:
         if not run.text:
             continue
 
-        marks: list[dict[str, str]] = []
+        marks: list[dict[str, Any]] = []
         if run.bold is True:
             marks.append({"type": "bold"})
         if run.italic is True:
             marks.append({"type": "italic"})
         if run.underline is True:
             marks.append({"type": "underline"})
+
+        text_style_attrs: dict[str, str] = {}
+        if run.font.name:
+            text_style_attrs["fontFamily"] = run.font.name
+        if run.font.size is not None:
+            text_style_attrs["fontSize"] = _format_pt_size(float(run.font.size.pt))
+        if run.font.color is not None and run.font.color.rgb is not None:
+            text_style_attrs["color"] = f"#{str(run.font.color.rgb).lower()}"
+        if text_style_attrs:
+            marks.append({"type": "textStyle", "attrs": text_style_attrs})
+
+        if run.font.highlight_color is not None:
+            hl_hex = _HIGHLIGHT_FROM_DOCX.get(run.font.highlight_color)
+            if hl_hex:
+                marks.append({"type": "highlight", "attrs": {"color": hl_hex}})
 
         parts = run.text.split("\n")
         for idx, part in enumerate(parts):
@@ -214,17 +295,33 @@ def _write_inline_nodes(paragraph: Paragraph, inline_nodes: list[dict[str, Any]]
 
         run = paragraph.add_run(text_val)
         marks = item.get("marks") or []
-        mark_types = {
-            mark.get("type")
-            for mark in marks
-            if isinstance(mark, dict) and isinstance(mark.get("type"), str)
-        }
-        if "bold" in mark_types:
-            run.bold = True
-        if "italic" in mark_types:
-            run.italic = True
-        if "underline" in mark_types:
-            run.underline = True
+        for mark in marks:
+            if not isinstance(mark, dict):
+                continue
+            mark_type = mark.get("type")
+            attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+
+            if mark_type == "bold":
+                run.bold = True
+            elif mark_type == "italic":
+                run.italic = True
+            elif mark_type == "underline":
+                run.underline = True
+            elif mark_type == "textStyle":
+                font_family = attrs.get("fontFamily")
+                if isinstance(font_family, str) and font_family.strip():
+                    run.font.name = font_family.strip()
+                pt_size = _parse_pt_size(attrs.get("fontSize"))
+                if pt_size is not None:
+                    run.font.size = pt_size
+                rgb = _parse_hex_color(attrs.get("color"))
+                if rgb is not None:
+                    run.font.color.rgb = rgb
+            elif mark_type == "highlight":
+                hl_raw = attrs.get("color")
+                if isinstance(hl_raw, str):
+                    hl_index = _HIGHLIGHT_TO_DOCX.get(hl_raw.strip().lower(), WD_COLOR_INDEX.YELLOW)
+                    run.font.highlight_color = hl_index
 
 
 def _write_list_block(doc: Any, list_node: dict[str, Any], style_name: str) -> None:

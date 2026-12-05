@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from deskforge_core.config import ConfigStore, ThemeMode
+from deskforge_core.fonts import list_system_fonts
 from deskforge_core.paths import DeskforgePaths
 from deskforge_core.recent_files import RecentFilesStore
 from deskforge_core.registry import discover_apps, launch_app, resolve_app_for_file
@@ -62,6 +63,10 @@ class CoreBridge:
 
     def list_apps(self) -> list[dict[str, object]]:
         return [status.to_dict() for status in discover_apps()]
+
+    def list_fonts(self) -> list[str]:
+        """Return all installed font family names available on this machine."""
+        return list_system_fonts()
 
     def list_recent_files(self, app_id: str | None = None) -> list[dict[str, object]]:
         limit = self._config_store.load().recent_limit

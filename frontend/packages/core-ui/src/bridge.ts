@@ -12,6 +12,7 @@ export interface PywebviewApi {
   get_config(): Promise<AppConfig>;
   set_theme(theme: ThemeMode): Promise<AppConfig>;
   list_apps(): Promise<AppStatus[]>;
+  list_fonts(): Promise<string[]>;
   list_recent_files(app_id?: string | null): Promise<RecentFile[]>;
   remove_recent_file(file_path: string): Promise<boolean>;
   open_app(app_id: string, file_path?: string | null): Promise<{ ok: boolean; app_id: string }>;
