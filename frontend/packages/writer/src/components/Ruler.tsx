@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 
 interface RulerProps {
@@ -37,6 +37,25 @@ export function Ruler({ editor }: RulerProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [pageWidthPx, setPageWidthPx] = useState<number>(DEFAULT_PAGE_WIDTH_PX);
   const [dragging, setDragging] = useState<DragSide | null>(null);
+  const [indent, setIndent] = useState<{ leftPt: number; rightPt: number }>({
+    leftPt: 0,
+    rightPt: 0,
+  });
+
+  const syncIndent = useCallback(() => {
+    setIndent(readIndentPt(editor));
+  }, [editor]);
+
+  useEffect(() => {
+    if (!editor) return;
+    syncIndent();
+    editor.on("selectionUpdate", syncIndent);
+    editor.on("transaction", syncIndent);
+    return () => {
+      editor.off("selectionUpdate", syncIndent);
+      editor.off("transaction", syncIndent);
+    };
+  }, [editor, syncIndent]);
 
   useEffect(() => {
     const el = trackRef.current;
@@ -53,7 +72,7 @@ export function Ruler({ editor }: RulerProps) {
   }, []);
 
   const contentWidthPx = Math.max(120, pageWidthPx - PAGE_MARGIN_PX * 2);
-  const { leftPt, rightPt } = readIndentPt(editor);
+  const { leftPt, rightPt } = indent;
 
   const rawLeftPx = leftPt * PX_PER_PT;
   const rawRightPx = rightPt * PX_PER_PT;
@@ -85,43 +104,47 @@ export function Ruler({ editor }: RulerProps) {
     return result;
   }, [contentWidthPx]);
 
-  useEffect(() => {
-    if (!dragging || !editor) return;
+  function startDrag(side: DragSide, event: React.MouseEvent<HTMLDivElement>) {
+    if (!editor || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
 
-    function handlePointerMove(event: PointerEvent) {
+    const startLeftPx = leftPx;
+    const startRightPx = rightPx;
+    setDragging(side);
+
+    function onMouseMove(moveEvent: MouseEvent) {
       const el = trackRef.current;
       if (!el || !editor) return;
 
       const rect = el.getBoundingClientRect();
-      const pointerX = event.clientX - rect.left;
-      const fine = event.shiftKey;
+      const pointerX = moveEvent.clientX - rect.left;
+      const fine = moveEvent.shiftKey;
 
-      if (dragging === "left") {
-        const maxLeftPx = Math.max(0, contentWidthPx - rightPx - MIN_CONTENT_GAP_PX);
+      if (side === "left") {
+        const maxLeftPx = Math.max(0, contentWidthPx - startRightPx - MIN_CONTENT_GAP_PX);
         const clampedPx = Math.min(maxLeftPx, Math.max(0, pointerX - PAGE_MARGIN_PX));
         const nextPt = Math.max(0, snapPt(clampedPx * PT_PER_PX, fine));
         editor.commands.setParagraphIndent({ indentLeft: nextPt });
       } else {
         const rightMarginX = PAGE_MARGIN_PX + contentWidthPx;
-        const maxRightPx = Math.max(0, contentWidthPx - leftPx - MIN_CONTENT_GAP_PX);
+        const maxRightPx = Math.max(0, contentWidthPx - startLeftPx - MIN_CONTENT_GAP_PX);
         const clampedPx = Math.min(maxRightPx, Math.max(0, rightMarginX - pointerX));
         const nextPt = Math.max(0, snapPt(clampedPx * PT_PER_PX, fine));
         editor.commands.setParagraphIndent({ indentRight: nextPt });
       }
     }
 
-    function handlePointerUp() {
+    function onMouseUp() {
       setDragging(null);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
       editor?.commands.focus();
     }
 
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-    };
-  }, [dragging, editor, contentWidthPx, leftPx, rightPx]);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  }
 
   const activeDragPt = dragging === "left" ? leftPt : dragging === "right" ? rightPt : 0;
   const activeDragPx = dragging === "left" ? leftPx : dragging === "right" ? rightPx : 0;
@@ -157,43 +180,41 @@ export function Ruler({ editor }: RulerProps) {
           </>
         )}
 
-        <button
-          type="button"
-          className={`df-ruler-handle df-ruler-handle-left ${dragging === "left" ? "is-dragging" : ""}`}
-          style={{ left: leftHandleX }}
-          disabled={!editor}
-          title="Drag to set paragraph left indent (double-click to reset)"
+        <div
+          role="slider"
+          tabIndex={editor ? 0 : -1}
           aria-label="Paragraph left indent handle"
-          onPointerDown={(event) => {
-            if (!editor) return;
-            event.preventDefault();
-            setDragging("left");
-          }}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(maxTotalPx * PT_PER_PX)}
+          aria-valuenow={Math.round(leftPt)}
+          className={`df-ruler-handle df-ruler-handle-left ${dragging === "left" ? "is-dragging" : ""} ${!editor ? "is-disabled" : ""}`}
+          style={{ left: leftHandleX }}
+          title="Drag to set paragraph left indent (double-click to reset)"
+          onMouseDown={(event) => startDrag("left", event)}
           onDoubleClick={() => {
             editor?.chain().focus().setParagraphIndent({ indentLeft: 0 }).run();
           }}
         >
           <span className="df-ruler-handle-pin" />
-        </button>
+        </div>
 
-        <button
-          type="button"
-          className={`df-ruler-handle df-ruler-handle-right ${dragging === "right" ? "is-dragging" : ""}`}
-          style={{ left: rightHandleX }}
-          disabled={!editor}
-          title="Drag to set paragraph right indent (double-click to reset)"
+        <div
+          role="slider"
+          tabIndex={editor ? 0 : -1}
           aria-label="Paragraph right indent handle"
-          onPointerDown={(event) => {
-            if (!editor) return;
-            event.preventDefault();
-            setDragging("right");
-          }}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(maxTotalPx * PT_PER_PX)}
+          aria-valuenow={Math.round(rightPt)}
+          className={`df-ruler-handle df-ruler-handle-right ${dragging === "right" ? "is-dragging" : ""} ${!editor ? "is-disabled" : ""}`}
+          style={{ left: rightHandleX }}
+          title="Drag to set paragraph right indent (double-click to reset)"
+          onMouseDown={(event) => startDrag("right", event)}
           onDoubleClick={() => {
             editor?.chain().focus().setParagraphIndent({ indentRight: 0 }).run();
           }}
         >
           <span className="df-ruler-handle-pin" />
-        </button>
+        </div>
       </div>
     </div>
   );

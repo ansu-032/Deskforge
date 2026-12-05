@@ -12,7 +12,10 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.table import CT_Tbl
+from docx.oxml.text.paragraph import CT_P
 from docx.shared import Length, Pt, RGBColor
+from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 _ALIGN_FROM_DOCX: dict[WD_ALIGN_PARAGRAPH, str] = {
@@ -323,10 +326,8 @@ def _paragraph_attrs(paragraph: Paragraph) -> dict[str, Any]:
     return attrs
 
 
-def read_docx(file_path: Path | str) -> dict[str, Any]:
-    """Read a .docx file into a TipTap/ProseMirror JSON document."""
-    path = Path(file_path)
-    doc = Document(str(path))
+def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[dict[str, Any]]:
+    """Convert a sequence of python-docx paragraphs into TipTap blocks."""
     blocks: list[dict[str, Any]] = []
     active_list: dict[str, Any] | None = None
     active_list_sig: tuple[str, str] | None = None
@@ -338,7 +339,7 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
             active_list = None
             active_list_sig = None
 
-    for paragraph in doc.paragraphs:
+    for paragraph in paragraphs:
         inline = _extract_inline_nodes(paragraph)
         attrs = _paragraph_attrs(paragraph)
         list_info = _detect_list_info(doc, paragraph)
@@ -409,6 +410,75 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
         blocks.append(node)
 
     flush_list()
+    return blocks
+
+
+def _read_table_width_px(table: Table) -> int | None:
+    tbl_pr = table._tbl.tblPr
+    if tbl_pr is None:
+        return None
+    tbl_w = tbl_pr.find(qn("w:tblW"))
+    if tbl_w is None:
+        return None
+    w_type = tbl_w.get(qn("w:type"))
+    w_val = tbl_w.get(qn("w:w"))
+    if w_type == "dxa" and w_val and w_val.isdigit():
+        px = round(int(w_val) / 15)
+        if 120 <= px <= 700:
+            return px
+    return None
+
+
+def _read_table_block(doc: Any, table: Table) -> dict[str, Any]:
+    """Convert a python-docx Table into a TipTap table JSON node."""
+    row_nodes: list[dict[str, Any]] = []
+    for row_idx, row in enumerate(table.rows):
+        tr_pr = row._tr.trPr
+        is_header_row = (
+            row_idx == 0 and tr_pr is not None and tr_pr.find(qn("w:tblHeader")) is not None
+        )
+        cell_type = "tableHeader" if is_header_row else "tableCell"
+        cell_nodes: list[dict[str, Any]] = []
+        for cell in row.cells:
+            cell_blocks = _read_paragraphs_into_blocks(doc, list(cell.paragraphs))
+            if not cell_blocks:
+                cell_blocks = [{"type": "paragraph"}]
+            cell_nodes.append({"type": cell_type, "content": cell_blocks})
+
+        row_node: dict[str, Any] = {"type": "tableRow", "content": cell_nodes}
+        if row.height is not None:
+            height_px = round(float(row.height.pt) / 0.75)
+            if 20 <= height_px <= 1200:
+                row_node["attrs"] = {"rowHeightPx": height_px}
+        row_nodes.append(row_node)
+
+    table_node: dict[str, Any] = {"type": "table", "content": row_nodes}
+    width_px = _read_table_width_px(table)
+    if width_px is not None:
+        table_node["attrs"] = {"tableWidthPx": width_px}
+    return table_node
+
+
+def read_docx(file_path: Path | str) -> dict[str, Any]:
+    """Read a .docx file into a TipTap/ProseMirror JSON document."""
+    path = Path(file_path)
+    doc = Document(str(path))
+    blocks: list[dict[str, Any]] = []
+    para_batch: list[Paragraph] = []
+
+    def flush_paragraphs() -> None:
+        if para_batch:
+            blocks.extend(_read_paragraphs_into_blocks(doc, para_batch))
+            para_batch.clear()
+
+    for child in doc.element.body.iterchildren():
+        if isinstance(child, CT_P):
+            para_batch.append(Paragraph(child, doc))
+        elif isinstance(child, CT_Tbl):
+            flush_paragraphs()
+            blocks.append(_read_table_block(doc, Table(child, doc)))
+
+    flush_paragraphs()
 
     if not blocks:
         return empty_document()
@@ -626,6 +696,86 @@ def _extract_plain_text(node: dict[str, Any]) -> str:
     return "".join(parts)
 
 
+def _apply_table_width_px(docx_table: Any, width_px: object, col_count: int) -> None:
+    if not isinstance(width_px, (int, float)) or isinstance(width_px, bool):
+        return
+    px = float(width_px)
+    if not (120.0 <= px <= 700.0):
+        return
+
+    docx_table.autofit = False
+    width_pt = px * 0.75
+    tbl_pr = docx_table._tbl.tblPr
+    if tbl_pr is not None:
+        tbl_w = tbl_pr.find(qn("w:tblW"))
+        if tbl_w is None:
+            tbl_w = OxmlElement("w:tblW")
+            tbl_pr.append(tbl_w)
+        tbl_w.set(qn("w:w"), str(int(round(width_pt * 20))))
+        tbl_w.set(qn("w:type"), "dxa")
+
+    per_col_pt = width_pt / max(1, col_count)
+    for col in docx_table.columns:
+        col.width = Pt(per_col_pt)
+
+
+def _write_table_block(doc: Any, table_node: dict[str, Any]) -> None:
+    """Write a TipTap table JSON node into the python-docx document."""
+    rows = [
+        row
+        for row in (table_node.get("content") or [])
+        if isinstance(row, dict) and row.get("type") == "tableRow"
+    ]
+    col_count = max((len(row.get("content") or []) for row in rows), default=0)
+    if not rows or col_count == 0:
+        return
+
+    docx_table = doc.add_table(rows=len(rows), cols=col_count)
+    docx_table.style = "Table Grid"
+
+    table_attrs = table_node.get("attrs") if isinstance(table_node.get("attrs"), dict) else {}
+    _apply_table_width_px(docx_table, table_attrs.get("tableWidthPx"), col_count)
+
+    for r_idx, row_node in enumerate(rows):
+        docx_row = docx_table.rows[r_idx]
+        row_attrs = row_node.get("attrs") if isinstance(row_node.get("attrs"), dict) else {}
+        row_height_px = row_attrs.get("rowHeightPx")
+        if isinstance(row_height_px, (int, float)) and not isinstance(row_height_px, bool):
+            if 20.0 <= float(row_height_px) <= 1200.0:
+                docx_row.height = Pt(float(row_height_px) * 0.75)
+
+        cells = [
+            cell
+            for cell in (row_node.get("content") or [])
+            if isinstance(cell, dict) and cell.get("type") in ("tableCell", "tableHeader")
+        ]
+        if r_idx == 0 and cells and all(c.get("type") == "tableHeader" for c in cells):
+            tr_pr = docx_row._tr.get_or_add_trPr()
+            tr_pr.append(OxmlElement("w:tblHeader"))
+
+        for c_idx, cell_node in enumerate(cells[:col_count]):
+            docx_cell = docx_row.cells[c_idx]
+            cell_blocks = [b for b in (cell_node.get("content") or []) if isinstance(b, dict)]
+            if not cell_blocks:
+                continue
+
+            used_initial = False
+            for block in cell_blocks:
+                block_type = block.get("type")
+                attrs = block.get("attrs") if isinstance(block.get("attrs"), dict) else {}
+                if block_type in ("paragraph", "heading"):
+                    para = docx_cell.paragraphs[0] if not used_initial else docx_cell.add_paragraph()
+                    used_initial = True
+                    _apply_paragraph_attrs(para, attrs)
+                    _write_inline_nodes(para, block.get("content"))
+                else:
+                    fallback_text = _extract_plain_text(block)
+                    if fallback_text:
+                        para = docx_cell.paragraphs[0] if not used_initial else docx_cell.add_paragraph()
+                        used_initial = True
+                        para.add_run(fallback_text)
+
+
 def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
     """Write a TipTap/ProseMirror JSON document atomically to a .docx file."""
     target = Path(target_path)
@@ -658,6 +808,8 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
                 _write_list_block(doc, block, is_ordered=True)
             elif block_type == "taskList":
                 _write_task_list_block(doc, block)
+            elif block_type == "table":
+                _write_table_block(doc, block)
             else:
                 fallback_text = _extract_plain_text(block)
                 if fallback_text:

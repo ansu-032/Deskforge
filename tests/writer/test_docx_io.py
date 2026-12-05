@@ -297,3 +297,107 @@ def test_docx_roundtrip_checklists_and_list_styles(tmp_path: Path) -> None:
 
     assert blocks[4]["type"] == "orderedList"
     assert blocks[4]["attrs"] == {"numberStyle": "lower-alpha"}
+
+
+def test_docx_roundtrip_table_in_body_order(tmp_path: Path) -> None:
+    target = tmp_path / "table.docx"
+    table_doc = {
+        "type": "doc",
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Before table"}]},
+            {
+                "type": "table",
+                "content": [
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {
+                                "type": "tableHeader",
+                                "content": [
+                                    {
+                                        "type": "paragraph",
+                                        "content": [
+                                            {"type": "text", "text": "Name", "marks": [{"type": "bold"}]}
+                                        ],
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "tableHeader",
+                                "content": [
+                                    {"type": "paragraph", "content": [{"type": "text", "text": "Role"}]}
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {
+                                "type": "tableCell",
+                                "content": [
+                                    {"type": "paragraph", "content": [{"type": "text", "text": "Alice"}]}
+                                ],
+                            },
+                            {
+                                "type": "tableCell",
+                                "content": [
+                                    {"type": "paragraph", "content": [{"type": "text", "text": "Engineer"}]}
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {"type": "paragraph", "content": [{"type": "text", "text": "After table"}]},
+        ],
+    }
+
+    write_docx(table_doc, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert [b["type"] for b in blocks] == ["paragraph", "table", "paragraph"]
+    assert blocks[0]["content"] == [{"type": "text", "text": "Before table"}]
+    assert blocks[2]["content"] == [{"type": "text", "text": "After table"}]
+
+    tbl = blocks[1]
+    assert len(tbl["content"]) == 2
+    header_row = tbl["content"][0]["content"]
+    body_row = tbl["content"][1]["content"]
+    assert header_row[0]["type"] == "tableHeader"
+    assert header_row[0]["content"][0]["content"] == [
+        {"type": "text", "text": "Name", "marks": [{"type": "bold"}]}
+    ]
+    assert body_row[0]["type"] == "tableCell"
+    assert body_row[1]["content"][0]["content"] == [{"type": "text", "text": "Engineer"}]
+
+
+def test_docx_roundtrip_table_dimensions(tmp_path: Path) -> None:
+    target = tmp_path / "sized_table.docx"
+    sized_doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "table",
+                "attrs": {"tableWidthPx": 420},
+                "content": [
+                    {
+                        "type": "tableRow",
+                        "attrs": {"rowHeightPx": 60},
+                        "content": [
+                            {"type": "tableCell", "content": [{"type": "paragraph"}]},
+                            {"type": "tableCell", "content": [{"type": "paragraph"}]},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    write_docx(sized_doc, target)
+    loaded = read_docx(target)
+    tbl = loaded["content"][0]
+
+    assert tbl["attrs"] == {"tableWidthPx": 420}
+    assert tbl["content"][0]["attrs"] == {"rowHeightPx": 60}

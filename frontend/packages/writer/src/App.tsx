@@ -4,19 +4,25 @@ import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
 import Highlight from "@tiptap/extension-highlight";
 import StarterKit from "@tiptap/starter-kit";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import TextAlign from "@tiptap/extension-text-align";
 import TextStyle from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
 import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
+import { EditorContextMenu, type ContextMenuState } from "./components/EditorContextMenu";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { Ruler } from "./components/Ruler";
+import { TableBar } from "./components/TableBar";
+import { TableResizeOverlay } from "./components/TableResizeOverlay";
 import { Toolbar } from "./components/Toolbar";
 import { FindReplace } from "./extensions/findReplace";
 import { FontSize } from "./extensions/fontSize";
 import { LineHeight } from "./extensions/lineHeight";
 import { ParagraphIndent } from "./extensions/paragraphIndent";
+import { ResizableTable, ResizableTableRow } from "./extensions/resizableTable";
 import { StyledBulletList, StyledOrderedList } from "./extensions/styledLists";
 import type { SaveDocumentResult, WriterBridgeApi } from "./types";
 
@@ -40,10 +46,12 @@ export function App() {
   const [showReplace, setShowReplace] = useState<boolean>(false);
   const [findInitialQuery, setFindInitialQuery] = useState<string>("");
   const [findFocusId, setFindFocusId] = useState<number>(0);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
   const dirtyRef = useRef<boolean>(false);
   const suppressUpdateRef = useRef<boolean>(false);
+  const pageRef = useRef<HTMLDivElement | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -58,6 +66,12 @@ export function App() {
       TaskItem.configure({
         nested: true,
       }),
+      ResizableTable.configure({
+        resizable: true,
+      }),
+      ResizableTableRow,
+      TableHeader,
+      TableCell,
       Underline,
       TextStyle,
       FontFamily,
@@ -288,6 +302,8 @@ export function App() {
           onClose={() => setFindOpen(false)}
         />
 
+        <TableBar editor={editor} />
+
         {error && (
           <div className="df-writer-error" role="alert">
             <span>{error}</span>
@@ -300,10 +316,43 @@ export function App() {
 
       <main className="df-writer-workspace">
         <Ruler editor={editor} />
-        <div className="df-writer-page">
+        <div
+          ref={pageRef}
+          className="df-writer-page"
+          onContextMenu={(event) => {
+            if (!editor) return;
+            event.preventDefault();
+
+            const targetEl = event.target as Element | null;
+            const tableEl = targetEl?.closest("table") ?? null;
+            if (editor.state.selection.empty) {
+              const coords = editor.view.posAtCoords({
+                left: event.clientX,
+                top: event.clientY,
+              });
+              if (coords) {
+                editor.commands.setTextSelection(coords.pos);
+              }
+            }
+
+            setContextMenu({
+              x: event.clientX,
+              y: event.clientY,
+              inTable: Boolean(tableEl) || editor.isActive("table"),
+            });
+          }}
+        >
           <EditorContent editor={editor} className="df-editor-content" />
+          <TableResizeOverlay editor={editor} pageRef={pageRef} />
         </div>
       </main>
+
+      <EditorContextMenu
+        editor={editor}
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onError={(msg) => setError(msg)}
+      />
 
       <footer className="df-writer-statusbar">
         <span>

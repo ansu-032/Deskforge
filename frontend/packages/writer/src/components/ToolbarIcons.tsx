@@ -161,3 +161,15 @@ export function SearchIcon() {
     </BaseIcon>
   );
 }
+
+export function TableIcon() {
+  return (
+    <BaseIcon>
+      <rect x="2" y="2.5" width="12" height="11" rx="1" />
+      <path d="M2 6.2h12" />
+      <path d="M2 9.8h12" />
+      <path d="M6 2.5v11" />
+      <path d="M10 2.5v11" />
+    </BaseIcon>
+  );
+}

@@ -14,6 +14,7 @@ import {
   NumberedListIcon,
   RedoIcon,
   SearchIcon,
+  TableIcon,
   UndoIcon,
 } from "./ToolbarIcons";
 
@@ -445,6 +446,109 @@ function SplitListMenu({
   );
 }
 
+function TableInsertMenu({
+  disabled,
+  active,
+  onInsert,
+}: {
+  disabled: boolean;
+  active: boolean;
+  onInsert: (rows: number, cols: number) => void;
+}) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+  const [hoverRow, setHoverRow] = useState(3);
+  const [hoverCol, setHoverCol] = useState(3);
+  const [customRows, setCustomRows] = useState("8");
+  const [customCols, setCustomCols] = useState("6");
+
+  function handleCustomInsert(event: React.FormEvent) {
+    event.preventDefault();
+    const rows = Math.min(50, Math.max(1, Number.parseInt(customRows, 10) || 1));
+    const cols = Math.min(20, Math.max(1, Number.parseInt(customCols, 10) || 1));
+    setOpen(false);
+    onInsert(rows, cols);
+  }
+
+  return (
+    <div className="df-dropdown" ref={containerRef}>
+      <button
+        type="button"
+        aria-label="Insert table"
+        aria-expanded={open}
+        title="Insert Table"
+        className={`df-tool-btn df-icon-btn ${active ? "is-active" : ""}`}
+        disabled={disabled}
+        onClick={() => {
+          setHoverRow(3);
+          setHoverCol(3);
+          setOpen((prev) => !prev);
+        }}
+      >
+        <TableIcon />
+      </button>
+
+      {open && (
+        <div className="df-table-popover" role="dialog" aria-label="Insert table size">
+          <div className="df-table-grid-title">
+            Insert {hoverRow} × {hoverCol} table
+          </div>
+          <div className="df-table-grid">
+            {Array.from({ length: 6 }, (_, rIdx) =>
+              Array.from({ length: 6 }, (_, cIdx) => {
+                const row = rIdx + 1;
+                const col = cIdx + 1;
+                const highlighted = row <= hoverRow && col <= hoverCol;
+                return (
+                  <button
+                    key={`${row}-${col}`}
+                    type="button"
+                    aria-label={`${row} by ${col} table`}
+                    className={`df-table-grid-cell ${highlighted ? "is-highlighted" : ""}`}
+                    onMouseEnter={() => {
+                      setHoverRow(row);
+                      setHoverCol(col);
+                    }}
+                    onClick={() => {
+                      setOpen(false);
+                      onInsert(row, col);
+                    }}
+                  />
+                );
+              }),
+            )}
+          </div>
+
+          <form className="df-table-custom-form" onSubmit={handleCustomInsert}>
+            <span className="df-table-custom-label">Custom</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              aria-label="Custom table rows"
+              className="df-table-custom-input"
+              value={customRows}
+              onChange={(event) => setCustomRows(event.target.value)}
+            />
+            <span className="df-table-custom-x">×</span>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              aria-label="Custom table columns"
+              className="df-table-custom-input"
+              value={customCols}
+              onChange={(event) => setCustomCols(event.target.value)}
+            />
+            <button type="submit" className="df-tool-btn df-table-custom-btn">
+              Add
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Toolbar({
   editor,
   hasBridge,
@@ -842,6 +946,13 @@ export function Toolbar({
       <span className="df-tool-divider" />
 
       <div className="df-tool-group">
+        <TableInsertMenu
+          disabled={!editor}
+          active={Boolean(editor?.isActive("table"))}
+          onInsert={(rows, cols) =>
+            editor?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()
+          }
+        />
         <button
           type="button"
           aria-label="Find and replace"
