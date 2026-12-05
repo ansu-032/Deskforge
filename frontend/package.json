@@ -1,0 +1,13 @@
+{
+  "name": "deskforge-frontend",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:home": "npm --workspace=@deskforge/home run dev",
+    "dev:writer": "npm --workspace=@deskforge/writer run dev",
+    "build": "npm --workspace=@deskforge/home run build && npm --workspace=@deskforge/writer run build",
+    "typecheck": "npm --workspace=@deskforge/core-ui run typecheck && npm --workspace=@deskforge/home run typecheck && npm --workspace=@deskforge/writer run typecheck"
+  }
+}

@@ -1,0 +1,214 @@
+.df-home {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  height: 100%;
+}
+
+.df-sidebar {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 16px;
+  background: var(--df-surface);
+  border-right: 1px solid var(--df-border);
+}
+
+.df-brand {
+  margin-bottom: 20px;
+}
+
+.df-brand-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.df-brand-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--df-text-muted);
+}
+
+.df-section-label {
+  margin: 16px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--df-text-muted);
+}
+
+.df-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.df-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-md);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.df-btn:hover:not(:disabled) {
+  background: var(--df-surface-subtle);
+  border-color: var(--df-border-strong);
+}
+
+.df-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.df-btn-primary {
+  background: var(--df-accent);
+  border-color: var(--df-accent);
+  color: var(--df-accent-contrast);
+}
+
+.df-btn-primary:hover:not(:disabled) {
+  background: var(--df-accent-hover);
+  border-color: var(--df-accent-hover);
+}
+
+.df-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--df-text-muted);
+}
+
+.df-sidebar-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--df-border);
+}
+
+.df-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--df-text-muted);
+}
+
+.df-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.df-main {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 28px;
+  overflow: auto;
+}
+
+.df-main-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.df-main-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.df-error {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--df-danger);
+  border-radius: var(--df-radius-sm);
+  color: var(--df-danger);
+  background: var(--df-surface);
+}
+
+.df-empty {
+  padding: 36px 20px;
+  border: 1px dashed var(--df-border-strong);
+  border-radius: var(--df-radius-md);
+  text-align: center;
+  color: var(--df-text-muted);
+}
+
+.df-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--df-surface);
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-md);
+}
+
+.df-table th,
+.df-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--df-border);
+  text-align: left;
+  font-size: 13px;
+}
+
+.df-table th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--df-text-muted);
+  background: var(--df-surface-subtle);
+}
+
+.df-table tr:last-child td {
+  border-bottom: none;
+}
+
+.df-row-clickable {
+  cursor: pointer;
+}
+
+.df-row-clickable:hover td {
+  background: var(--df-surface-subtle);
+}
+
+.df-path-cell {
+  font-family: var(--df-font-mono);
+  font-size: 12px;
+  color: var(--df-text-muted);
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.df-link-btn {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--df-radius-sm);
+  background: transparent;
+  color: var(--df-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.df-link-btn:hover {
+  color: var(--df-danger);
+  border-color: var(--df-border);
+}

@@ -1,0 +1,149 @@
+"""Shared pywebview window hosting and JS-to-Python desktop bridge."""
+
+from __future__ import annotations
+
+import logging
+import os
+import platform
+from pathlib import Path
+from typing import Any
+
+from deskforge_core.config import ConfigStore, ThemeMode
+from deskforge_core.paths import DeskforgePaths
+from deskforge_core.recent_files import RecentFilesStore
+from deskforge_core.registry import discover_apps, launch_app, resolve_app_for_file
+
+logger = logging.getLogger(__name__)
+
+
+class CoreBridge:
+    """Common desktop API exposed to every Deskforge frontend window."""
+
+    def __init__(self, app_id: str) -> None:
+        self._app_id = app_id
+        self._paths = DeskforgePaths.resolve()
+        self._paths.ensure_dirs()
+        self._config_store = ConfigStore(self._paths)
+        self._recent_store = RecentFilesStore(self._paths.recent_files_db)
+        self._window: Any = None
+
+    def attach_window(self, window: Any) -> None:
+        """Bind the active pywebview window once created."""
+        self._window = window
+
+    def get_app_info(self) -> dict[str, object]:
+        return {
+            "app_id": self._app_id,
+            "platform": platform.system(),
+            "offline_only": True,
+        }
+
+    def get_config(self) -> dict[str, object]:
+        return self._config_store.load().to_dict()
+
+    def set_theme(self, theme: ThemeMode) -> dict[str, object]:
+        return self._config_store.set_theme(theme).to_dict()
+
+    def list_apps(self) -> list[dict[str, object]]:
+        return [status.to_dict() for status in discover_apps()]
+
+    def list_recent_files(self, app_id: str | None = None) -> list[dict[str, object]]:
+        limit = self._config_store.load().recent_limit
+        return [item.to_dict() for item in self._recent_store.list_recent(app_id=app_id, limit=limit)]
+
+    def remove_recent_file(self, file_path: str) -> bool:
+        self._recent_store.remove(file_path)
+        return True
+
+    def open_app(self, app_id: str, file_path: str | None = None) -> dict[str, object]:
+        """Launch a Deskforge app in a new independent window."""
+        launch_app(app_id, file_path=file_path)
+        return {"ok": True, "app_id": app_id}
+
+    def open_file_dialog(self, file_types: list[str] | None = None) -> str | None:
+        """Show native Ubuntu file chooser and open the selected file."""
+        if self._window is None:
+            return None
+        import webview
+
+        types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
+        selection = self._window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=types_tuple,
+        )
+        if not selection:
+            return None
+        return str(selection[0])
+
+    def open_document_from_home(self) -> dict[str, object]:
+        """Pick a local document and launch its matching Deskforge app window."""
+        chosen = self.open_file_dialog(
+            [
+                "Office Documents (*.docx;*.xlsx;*.csv;*.pptx)",
+                "Word Documents (*.docx)",
+                "Spreadsheets (*.xlsx;*.csv)",
+                "Presentations (*.pptx)",
+            ]
+        )
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+
+        manifest = resolve_app_for_file(chosen)
+        if manifest is None:
+            return {"ok": False, "error": f"Unsupported file type: {Path(chosen).suffix}"}
+
+        launch_app(manifest.app_id, file_path=chosen)
+        return {"ok": True, "app_id": manifest.app_id, "path": chosen}
+
+
+def resolve_frontend_target(app_id: str, package_dir: Path) -> str:
+    """Resolve Vite dev URL or built static index.html for a Deskforge app."""
+    specific_env = f"DESKFORGE_{app_id.upper()}_DEV_URL"
+    dev_url = os.environ.get(specific_env) or os.environ.get("DESKFORGE_DEV_URL")
+    if dev_url:
+        return dev_url
+
+    packaged_dist = package_dir / "ui_dist" / "index.html"
+    if packaged_dist.is_file():
+        return packaged_dist.resolve().as_uri()
+
+    for ancestor in package_dir.parents:
+        repo_dist = ancestor / "frontend" / "packages" / app_id / "dist" / "index.html"
+        if repo_dist.is_file():
+            return repo_dist.resolve().as_uri()
+
+    raise FileNotFoundError(
+        f"Built frontend for '{app_id}' was not found. "
+        f"Run 'npm run build' inside frontend/ or set {specific_env}."
+    )
+
+
+def run_window(
+    *,
+    app_id: str,
+    title: str,
+    package_dir: Path,
+    bridge: CoreBridge,
+    width: int = 1200,
+    height: int = 800,
+    min_size: tuple[int, int] = (860, 560),
+) -> None:
+    """Create and start a pywebview desktop window for a Deskforge app."""
+    import webview
+
+    target_url = resolve_frontend_target(app_id, package_dir)
+    logger.info("Starting %s window (%s)", app_id, target_url)
+
+    window = webview.create_window(
+        title=title,
+        url=target_url,
+        js_api=bridge,
+        width=width,
+        height=height,
+        min_size=min_size,
+        text_select=True,
+    )
+    bridge.attach_window(window)
+    debug = os.environ.get("DESKFORGE_DEBUG") == "1"
+    webview.start(debug=debug)

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deskforge-writer"
+version = "0.1.0"
+description = "Offline word processor for Deskforge (.docx and PDF)"
+requires-python = ">=3.11"
+dependencies = [
+  "deskforge-core>=0.1.0",
+  "python-docx>=1.1",
+]
+
+[project.scripts]
+deskforge-writer = "deskforge_writer.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

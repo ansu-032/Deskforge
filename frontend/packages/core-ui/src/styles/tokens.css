@@ -1,0 +1,86 @@
+:root {
+  color-scheme: light dark;
+
+  --df-font-sans: "Inter", "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --df-font-mono: "Ubuntu Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  --df-bg: #f6f7f9;
+  --df-surface: #ffffff;
+  --df-surface-subtle: #eff1f5;
+  --df-surface-hover: #e6e9f0;
+  --df-border: #d8dde6;
+  --df-border-strong: #c2c9d6;
+
+  --df-text: #1b212c;
+  --df-text-muted: #5a6475;
+  --df-accent: #1d5bd6;
+  --df-accent-hover: #174ab3;
+  --df-accent-contrast: #ffffff;
+  --df-danger: #c62828;
+
+  --df-shadow-page: 0 1px 4px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.06);
+  --df-radius-sm: 4px;
+  --df-radius-md: 6px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --df-bg: #181a1f;
+  --df-surface: #20232a;
+  --df-surface-subtle: #262a33;
+  --df-surface-hover: #303540;
+  --df-border: #333945;
+  --df-border-strong: #464e5e;
+
+  --df-text: #e6e9ef;
+  --df-text-muted: #9aa3b2;
+  --df-accent: #4c82f7;
+  --df-accent-hover: #3b72eb;
+  --df-accent-contrast: #ffffff;
+  --df-danger: #ef5350;
+
+  --df-shadow-page: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+
+    --df-bg: #181a1f;
+    --df-surface: #20232a;
+    --df-surface-subtle: #262a33;
+    --df-surface-hover: #303540;
+    --df-border: #333945;
+    --df-border-strong: #464e5e;
+
+    --df-text: #e6e9ef;
+    --df-text-muted: #9aa3b2;
+    --df-accent: #4c82f7;
+    --df-accent-hover: #3b72eb;
+    --df-accent-contrast: #ffffff;
+    --df-danger: #ef5350;
+
+    --df-shadow-page: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--df-bg);
+  color: var(--df-text);
+  font-family: var(--df-font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}

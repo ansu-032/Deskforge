@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from deskforge_core.config import AppConfig, ConfigStore, atomic_write_text
+from deskforge_core.paths import DeskforgePaths
+
+
+def _make_paths(tmp_path: Path) -> DeskforgePaths:
+    return DeskforgePaths(
+        config_dir=tmp_path / "config",
+        data_dir=tmp_path / "data",
+        state_dir=tmp_path / "state",
+    )
+
+
+def test_atomic_write_text_overwrites_cleanly(tmp_path: Path) -> None:
+    target = tmp_path / "nested" / "file.txt"
+    atomic_write_text(target, "first")
+    assert target.read_text(encoding="utf-8") == "first"
+
+    atomic_write_text(target, "second")
+    assert target.read_text(encoding="utf-8") == "second"
+    assert list(target.parent.iterdir()) == [target]
+
+
+def test_config_store_roundtrip_and_corrupt_fallback(tmp_path: Path) -> None:
+    store = ConfigStore(_make_paths(tmp_path))
+    assert store.load() == AppConfig()
+
+    updated = store.set_theme("dark")
+    assert updated.theme == "dark"
+    assert store.load().theme == "dark"
+
+    store.config_path.write_text("{not valid json", encoding="utf-8")
+    assert store.load() == AppConfig()
+
+
+def test_set_theme_rejects_invalid_value(tmp_path: Path) -> None:
+    store = ConfigStore(_make_paths(tmp_path))
+    with pytest.raises(ValueError):
+        store.set_theme("neon")  # type: ignore[arg-type]

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deskforge-core"
+version = "0.1.0"
+description = "Shared core runtime, local storage, app registry, and desktop bridge for Deskforge"
+requires-python = ">=3.11"
+dependencies = [
+  "pywebview>=5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

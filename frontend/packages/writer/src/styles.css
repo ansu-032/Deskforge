@@ -1,0 +1,92 @@
+.df-writer {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+}
+
+.df-writer-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--df-surface);
+  border-bottom: 1px solid var(--df-border);
+}
+
+.df-writer-doc-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.df-writer-app-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--df-text-muted);
+}
+
+.df-writer-filename {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.df-writer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.df-tool-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.df-tool-btn:hover:not(:disabled) {
+  background: var(--df-surface-subtle);
+  border-color: var(--df-border-strong);
+}
+
+.df-tool-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.df-writer-workspace {
+  overflow: auto;
+  padding: 28px 20px;
+}
+
+.df-writer-page {
+  width: min(794px, 100%);
+  min-height: 1040px;
+  margin: 0 auto;
+  padding: 72px 76px;
+  background: var(--df-surface);
+  box-shadow: var(--df-shadow-page);
+  border-radius: 2px;
+}
+
+.df-writer-placeholder-note {
+  margin: 0;
+  color: var(--df-text-muted);
+  font-size: 13px;
+}
+
+.df-writer-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 14px;
+  background: var(--df-surface);
+  border-top: 1px solid var(--df-border);
+  font-size: 11px;
+  color: var(--df-text-muted);
+}

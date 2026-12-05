@@ -1,0 +1,56 @@
+import type {
+  AppConfig,
+  AppStatus,
+  OpenDocumentResult,
+  RecentFile,
+  ThemeMode,
+  WriterContext,
+} from "./types";
+
+export interface PywebviewApi {
+  get_app_info(): Promise<{ app_id: string; platform: string; offline_only: boolean }>;
+  get_config(): Promise<AppConfig>;
+  set_theme(theme: ThemeMode): Promise<AppConfig>;
+  list_apps(): Promise<AppStatus[]>;
+  list_recent_files(app_id?: string | null): Promise<RecentFile[]>;
+  remove_recent_file(file_path: string): Promise<boolean>;
+  open_app(app_id: string, file_path?: string | null): Promise<{ ok: boolean; app_id: string }>;
+  open_file_dialog(file_types?: string[] | null): Promise<string | null>;
+  open_document_from_home(): Promise<OpenDocumentResult>;
+  get_initial_context?: () => Promise<WriterContext>;
+}
+
+declare global {
+  interface Window {
+    pywebview?: {
+      api?: PywebviewApi;
+    };
+  }
+}
+
+export function isDesktopHost(): boolean {
+  return Boolean(window.pywebview?.api);
+}
+
+export async function waitForDesktopApi(timeoutMs = 3000): Promise<PywebviewApi | null> {
+  if (window.pywebview?.api) {
+    return window.pywebview.api;
+  }
+
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      if (window.pywebview?.api) {
+        window.clearInterval(timer);
+        resolve(window.pywebview.api);
+      } else if (Date.now() - start >= timeoutMs) {
+        window.clearInterval(timer);
+        resolve(null);
+      }
+    }, 25);
+  });
+}
+
+export function applyTheme(theme: ThemeMode): void {
+  document.documentElement.setAttribute("data-theme", theme);
+}
