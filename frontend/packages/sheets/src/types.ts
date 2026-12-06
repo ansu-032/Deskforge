@@ -11,6 +11,17 @@ export type NumberFormatKind =
 
 export type CellAlign = "left" | "center" | "right";
 
+export type BorderStyleKind = "thin" | "medium" | "double";
+
+export interface BorderSpec {
+  top?: boolean;
+  right?: boolean;
+  bottom?: boolean;
+  left?: boolean;
+  style?: BorderStyleKind;
+  color?: string;
+}
+
 export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
@@ -21,6 +32,7 @@ export interface CellStyle {
   textAlign?: CellAlign;
   wrapText?: boolean;
   numberFormat?: NumberFormatKind;
+  border?: BorderSpec;
 }
 
 export type CellScalar = string | number | boolean;
@@ -38,6 +50,31 @@ export interface MergeRange {
   endCol: number;
 }
 
+export type ChartType = "bar" | "line" | "pie";
+
+export interface ChartConfig {
+  id: string;
+  type: ChartType;
+  title: string;
+  dataRange: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type ConditionalOperator = "gt" | "lt" | "between" | "equals" | "contains";
+
+export interface ConditionalRule {
+  id: string;
+  range: MergeRange;
+  operator: ConditionalOperator;
+  value1: string;
+  value2?: string;
+  backgroundColor: string;
+  color?: string;
+}
+
 export interface SheetData {
   name: string;
   rowCount: number;
@@ -47,6 +84,11 @@ export interface SheetData {
   frozenRows: number;
   frozenCols: number;
   merges: MergeRange[];
+  autoFilterRange?: MergeRange | null;
+  hiddenRows?: number[];
+  columnFilters?: Record<string, string[]>;
+  charts?: ChartConfig[];
+  conditionalRules?: ConditionalRule[];
   cells: Record<string, CellData>;
 }
 

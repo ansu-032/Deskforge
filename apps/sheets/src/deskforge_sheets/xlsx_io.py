@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import column_index_from_string, get_column_letter
+from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+from openpyxl.formatting.rule import CellIsRule, Rule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
 
-MAX_XLSX_BYTES = 25 * 1024 * 1024
-MAX_CSV_BYTES = 10 * 1024 * 1024
+MAX_XLSX_BYTES = 200 * 1024 * 1024
+MAX_CSV_BYTES = 200 * 1024 * 1024
 DEFAULT_ROWS = 100
 DEFAULT_COLS = 26
 DEFAULT_COL_WIDTH_PX = 104
@@ -59,6 +61,10 @@ def empty_sheet(name: str = "Sheet1", *, row_count: int = DEFAULT_ROWS, col_coun
         "frozenRows": 0,
         "frozenCols": 0,
         "merges": [],
+        "autoFilterRange": None,
+        "hiddenRows": [],
+        "charts": [],
+        "conditionalRules": [],
         "cells": {},
     }
 
@@ -203,7 +209,173 @@ def _read_cell_style(cell: Any) -> dict[str, Any]:
     if fmt_key:
         style["numberFormat"] = fmt_key
 
+    b = cell.border
+    if b is not None:
+        b_out: dict[str, Any] = {}
+        b_style: str | None = None
+        b_color: str | None = None
+        for side_name in ("top", "right", "bottom", "left"):
+            side = getattr(b, side_name, None)
+            if side is not None and getattr(side, "style", None) and side.style != "none":
+                b_out[side_name] = True
+                if side.style in ("thin", "medium", "double") and (b_style is None or side.style == "double"):
+                    b_style = side.style
+                side_hex = _normalize_ooxml_color(getattr(side, "color", None))
+                if side_hex and b_color is None:
+                    b_color = side_hex
+        if b_out:
+            if b_style and b_style != "thin":
+                b_out["style"] = b_style
+            if b_color and b_color != "#1b212c":
+                b_out["color"] = b_color
+            style["border"] = b_out
+
     return style
+
+
+def _parse_range_ref(ref_str: str) -> dict[str, int] | None:
+    cleaned = ref_str.strip()
+    if "!" in cleaned:
+        cleaned = cleaned.split("!", 1)[1]
+    try:
+        min_col, min_row, max_col, max_row = range_boundaries(cleaned)
+    except Exception:
+        return None
+    if not all(isinstance(v, int) for v in (min_col, min_row, max_col, max_row)):
+        return None
+    return {
+        "startRow": min_row - 1,
+        "startCol": min_col - 1,
+        "endRow": max_row - 1,
+        "endCol": max_col - 1,
+    }
+
+
+def _extract_chart_title(chart: Any) -> str:
+    title_obj = getattr(chart, "title", None)
+    if title_obj is None:
+        return "Chart"
+    if isinstance(title_obj, str):
+        return title_obj
+    try:
+        paragraphs = title_obj.tx.rich.p
+        parts = [r.t for p in paragraphs for r in (p.r or []) if getattr(r, "t", None)]
+        joined = "".join(parts).strip()
+        if joined:
+            return joined
+    except Exception:
+        pass
+    return "Chart"
+
+
+def _read_charts(ws: Any) -> list[dict[str, Any]]:
+    charts_out: list[dict[str, Any]] = []
+    for idx, ch in enumerate(getattr(ws, "_charts", []) or []):
+        cls_name = ch.__class__.__name__.lower()
+        if "line" in cls_name:
+            ch_type = "line"
+        elif "pie" in cls_name:
+            ch_type = "pie"
+        else:
+            ch_type = "bar"
+
+        min_r: int | None = None
+        min_c: int | None = None
+        max_r: int | None = None
+        max_c: int | None = None
+        for ser in getattr(ch, "series", []) or []:
+            val_ref = getattr(getattr(ser, "val", None), "numRef", None)
+            cat_ref = getattr(getattr(ser, "cat", None), "strRef", None) or getattr(getattr(ser, "cat", None), "numRef", None)
+            for ref_obj in (cat_ref, val_ref):
+                f_str = getattr(ref_obj, "f", None)
+                if isinstance(f_str, str):
+                    parsed = _parse_range_ref(f_str)
+                    if parsed:
+                        min_r = parsed["startRow"] if min_r is None else min(min_r, parsed["startRow"])
+                        min_c = parsed["startCol"] if min_c is None else min(min_c, parsed["startCol"])
+                        max_r = parsed["endRow"] if max_r is None else max(max_r, parsed["endRow"])
+                        max_c = parsed["endCol"] if max_c is None else max(max_c, parsed["endCol"])
+        if min_r is None or min_c is None or max_r is None or max_c is None:
+            continue
+        # When titles_from_data=True was used on write, row 1 is series title above val range
+        if min_r > 0:
+            min_r = max(0, min_r - 1)
+        data_range = f"{get_column_letter(min_c + 1)}{min_r + 1}:{get_column_letter(max_c + 1)}{max_r + 1}"
+
+        x_px = 420 + (idx % 2) * 40
+        y_px = 48 + idx * 40
+        anchor = getattr(ch, "anchor", None)
+        if isinstance(anchor, str):
+            parsed_anchor = _parse_range_ref(anchor)
+            if parsed_anchor:
+                x_px = max(24, parsed_anchor["startCol"] * DEFAULT_COL_WIDTH_PX)
+                y_px = max(24, parsed_anchor["startRow"] * DEFAULT_ROW_HEIGHT_PX)
+
+        charts_out.append({
+            "id": f"chart_{idx + 1}",
+            "type": ch_type,
+            "title": _extract_chart_title(ch),
+            "dataRange": data_range,
+            "x": x_px,
+            "y": y_px,
+            "width": 380,
+            "height": 250,
+        })
+    return charts_out
+
+
+_CF_OP_FROM_OOXML = {
+    "greaterThan": "gt",
+    "lessThan": "lt",
+    "between": "between",
+    "equal": "equals",
+    "containsText": "contains",
+}
+
+_CF_OP_TO_OOXML = {v: k for k, v in _CF_OP_FROM_OOXML.items()}
+
+
+def _read_conditional_rules(ws: Any) -> list[dict[str, Any]]:
+    rules_out: list[dict[str, Any]] = []
+    idx = 0
+    for cf in ws.conditional_formatting:
+        sqref = str(getattr(cf, "sqref", "") or "")
+        rng = _parse_range_ref(sqref.split()[0]) if sqref else None
+        if not rng:
+            continue
+        for rule in getattr(cf, "rules", []) or []:
+            op = _CF_OP_FROM_OOXML.get(str(getattr(rule, "operator", "") or ""))
+            if not op and getattr(rule, "type", None) == "containsText":
+                op = "contains"
+            if not op:
+                continue
+            formulas = list(getattr(rule, "formula", []) or [])
+            val1 = str(formulas[0]).strip('"') if len(formulas) >= 1 else ""
+            val2 = str(formulas[1]).strip('"') if len(formulas) >= 2 else ""
+            dxf = getattr(rule, "dxf", None)
+            bg_hex = None
+            fg_hex = None
+            if dxf is not None:
+                fill = getattr(dxf, "fill", None)
+                if fill is not None:
+                    bg_hex = _normalize_ooxml_color(getattr(fill, "bgColor", None)) or _normalize_ooxml_color(getattr(fill, "fgColor", None))
+                font = getattr(dxf, "font", None)
+                if font is not None:
+                    fg_hex = _normalize_ooxml_color(getattr(font, "color", None))
+            idx += 1
+            entry: dict[str, Any] = {
+                "id": f"cf_{idx}",
+                "range": rng,
+                "operator": op,
+                "value1": val1,
+                "backgroundColor": bg_hex or "#dcfce7",
+            }
+            if val2:
+                entry["value2"] = val2
+            if fg_hex:
+                entry["color"] = fg_hex
+            rules_out.append(entry)
+    return rules_out
 
 
 def read_xlsx(file_path: Path | str) -> dict[str, Any]:
@@ -216,7 +388,7 @@ def read_xlsx(file_path: Path | str) -> dict[str, Any]:
     if size_bytes > MAX_XLSX_BYTES:
         size_mb = size_bytes / (1024 * 1024)
         raise ValueError(
-            f"File is too large ({size_mb:.1f} MB). Deskforge Sheets supports .xlsx files up to 25 MB."
+            f"File is too large ({size_mb:.1f} MB). Deskforge Sheets supports .xlsx files up to 200 MB."
         )
 
     if not zipfile.is_zipfile(path):
@@ -247,11 +419,19 @@ def read_xlsx(file_path: Path | str) -> dict[str, Any]:
                     col_widths[str(c_idx)] = px
 
         row_heights: dict[str, int] = {}
+        hidden_rows: list[int] = []
         for row_num, rdim in ws.row_dimensions.items():
-            if rdim.height is not None and isinstance(row_num, int) and row_num >= 1:
-                px = round(max(20.0, min(240.0, float(rdim.height) / 0.75)))
-                if abs(px - DEFAULT_ROW_HEIGHT_PX) >= 3:
-                    row_heights[str(row_num - 1)] = px
+            if isinstance(row_num, int) and row_num >= 1:
+                if rdim.hidden:
+                    hidden_rows.append(row_num - 1)
+                if rdim.height is not None:
+                    px = round(max(20.0, min(240.0, float(rdim.height) / 0.75)))
+                    if abs(px - DEFAULT_ROW_HEIGHT_PX) >= 3:
+                        row_heights[str(row_num - 1)] = px
+
+        auto_filter_range = None
+        if ws.auto_filter and ws.auto_filter.ref:
+            auto_filter_range = _parse_range_ref(str(ws.auto_filter.ref))
 
         frozen_rows, frozen_cols = _parse_freeze_panes(ws.freeze_panes)
 
@@ -293,6 +473,10 @@ def read_xlsx(file_path: Path | str) -> dict[str, Any]:
             "frozenRows": frozen_rows,
             "frozenCols": frozen_cols,
             "merges": merges,
+            "autoFilterRange": auto_filter_range,
+            "hiddenRows": sorted(set(hidden_rows)),
+            "charts": _read_charts(ws),
+            "conditionalRules": _read_conditional_rules(ws),
             "cells": cells,
         })
 
@@ -403,6 +587,20 @@ def write_xlsx(workbook_json: dict[str, Any], file_path: Path | str) -> Path:
                     if isinstance(fmt_key, str) and fmt_key in _FORMAT_TO_OOXML:
                         ws_cell.number_format = _FORMAT_TO_OOXML[fmt_key]
 
+                    border_info = style.get("border")
+                    if isinstance(border_info, dict):
+                        b_style = border_info.get("style")
+                        if b_style not in ("thin", "medium", "double"):
+                            b_style = "thin"
+                        b_color = _to_ooxml_argb(border_info.get("color")) or "FF1B212C"
+                        side = Side(style=b_style, color=b_color)
+                        ws_cell.border = Border(
+                            top=side if border_info.get("top") else None,
+                            right=side if border_info.get("right") else None,
+                            bottom=side if border_info.get("bottom") else None,
+                            left=side if border_info.get("left") else None,
+                        )
+
         merges = sheet_data.get("merges") or []
         if isinstance(merges, list):
             for merge in merges:
@@ -417,6 +615,87 @@ def write_xlsx(workbook_json: dict[str, Any], file_path: Path | str) -> Path:
                     continue
                 if sr >= 1 and sc >= 1 and (er > sr or ec > sc):
                     ws.merge_cells(start_row=sr, start_column=sc, end_row=er, end_column=ec)
+
+        af_range = sheet_data.get("autoFilterRange")
+        if isinstance(af_range, dict):
+            try:
+                sr = int(af_range["startRow"]) + 1
+                sc = int(af_range["startCol"]) + 1
+                er = int(af_range["endRow"]) + 1
+                ec = int(af_range["endCol"]) + 1
+                ws.auto_filter.ref = f"{get_column_letter(sc)}{sr}:{get_column_letter(ec)}{er}"
+            except (KeyError, TypeError, ValueError):
+                pass
+
+        for hidden_r in sheet_data.get("hiddenRows") or []:
+            if isinstance(hidden_r, int) and hidden_r >= 0:
+                ws.row_dimensions[hidden_r + 1].hidden = True
+
+        for cf_rule in sheet_data.get("conditionalRules") or []:
+            if not isinstance(cf_rule, dict):
+                continue
+            rng = cf_rule.get("range")
+            if not isinstance(rng, dict):
+                continue
+            try:
+                sr = int(rng["startRow"]) + 1
+                sc = int(rng["startCol"]) + 1
+                er = int(rng["endRow"]) + 1
+                ec = int(rng["endCol"]) + 1
+            except (KeyError, TypeError, ValueError):
+                continue
+            sqref = f"{get_column_letter(sc)}{sr}:{get_column_letter(ec)}{er}"
+            op_key = str(cf_rule.get("operator") or "")
+            ooxml_op = _CF_OP_TO_OOXML.get(op_key)
+            if not ooxml_op:
+                continue
+            bg_argb = _to_ooxml_argb(cf_rule.get("backgroundColor")) or "FFDCFCE7"
+            fg_argb = _to_ooxml_argb(cf_rule.get("color"))
+            fill_obj = PatternFill(fill_type="solid", start_color=bg_argb, end_color=bg_argb)
+            font_obj = Font(color=fg_argb) if fg_argb else None
+            val1 = str(cf_rule.get("value1") or "")
+            val2 = str(cf_rule.get("value2") or "")
+            if op_key == "contains":
+                rule_obj = Rule(
+                    type="containsText",
+                    operator="containsText",
+                    text=val1,
+                    formula=[f'NOT(ISERROR(SEARCH("{val1}",{get_column_letter(sc)}{sr})))'],
+                    fill=fill_obj,
+                    font=font_obj,
+                )
+                ws.conditional_formatting.add(sqref, rule_obj)
+            else:
+                formulas = [val1, val2] if op_key == "between" else [val1]
+                ws.conditional_formatting.add(
+                    sqref,
+                    CellIsRule(operator=ooxml_op, formula=formulas, fill=fill_obj, font=font_obj),
+                )
+
+        for chart_cfg in sheet_data.get("charts") or []:
+            if not isinstance(chart_cfg, dict):
+                continue
+            rng_parsed = _parse_range_ref(str(chart_cfg.get("dataRange") or ""))
+            if not rng_parsed:
+                continue
+            sr = rng_parsed["startRow"] + 1
+            sc = rng_parsed["startCol"] + 1
+            er = rng_parsed["endRow"] + 1
+            ec = rng_parsed["endCol"] + 1
+            if er <= sr:
+                continue
+            ch_type = str(chart_cfg.get("type") or "bar").lower()
+            chart_obj: Any = LineChart() if ch_type == "line" else (PieChart() if ch_type == "pie" else BarChart())
+            chart_obj.title = str(chart_cfg.get("title") or "Chart")
+            val_start_col = sc + 1 if ec > sc else sc
+            data_ref = Reference(ws, min_col=val_start_col, max_col=ec, min_row=sr, max_row=er)
+            chart_obj.add_data(data_ref, titles_from_data=True)
+            if ec > sc and er > sr:
+                cat_ref = Reference(ws, min_col=sc, min_row=sr + 1, max_row=er)
+                chart_obj.set_categories(cat_ref)
+            anchor_col = max(1, round(float(chart_cfg.get("x") or 420) / DEFAULT_COL_WIDTH_PX) + 1)
+            anchor_row = max(1, round(float(chart_cfg.get("y") or 48) / DEFAULT_ROW_HEIGHT_PX) + 1)
+            ws.add_chart(chart_obj, f"{get_column_letter(anchor_col)}{anchor_row}")
 
     active_idx = int(workbook_json.get("activeSheetIndex") or 0)
     if 0 <= active_idx < len(wb.worksheets):
@@ -451,7 +730,7 @@ def read_csv_workbook(file_path: Path | str) -> dict[str, Any]:
     if size_bytes > MAX_CSV_BYTES:
         size_mb = size_bytes / (1024 * 1024)
         raise ValueError(
-            f"CSV file is too large ({size_mb:.1f} MB). Deskforge Sheets supports CSV files up to 10 MB."
+            f"CSV file is too large ({size_mb:.1f} MB). Deskforge Sheets supports CSV files up to 200 MB."
         )
 
     raw_bytes = path.read_bytes()

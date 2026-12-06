@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cellKey, colIndexToLetter, normalizeSelection } from "../engine/address";
 import { coerceNumeric, formatDisplayValue, isFormulaError } from "../engine/format";
-import type { MergeRange, SelectionRange, SheetData } from "../types";
+import { evaluateConditionalStyle } from "../engine/sheetOps";
+import type { ChartConfig, MergeRange, SelectionRange, SheetData } from "../types";
+import { ChartOverlay } from "./ChartOverlay";
 
 export const DEFAULT_COL_WIDTH = 104;
 export const DEFAULT_ROW_HEIGHT = 26;
@@ -22,6 +24,9 @@ interface SheetGridProps {
   onResizeCol: (col: number, widthPx: number) => void;
   onResizeRow: (row: number, heightPx: number) => void;
   onAutoFill: (targetEndRow: number, targetEndCol: number) => void;
+  onOpenFilter: (col: number, x: number, y: number) => void;
+  onUpdateChart: (chart: ChartConfig) => void;
+  onDeleteChart: (id: string) => void;
   onContextMenu: (x: number, y: number, row: number, col: number) => void;
 }
 
@@ -39,6 +44,9 @@ export function SheetGrid({
   onResizeCol,
   onResizeRow,
   onAutoFill,
+  onOpenFilter,
+  onUpdateChart,
+  onDeleteChart,
   onContextMenu,
 }: SheetGridProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -211,7 +219,23 @@ export function SheetGrid({
     window.addEventListener("mouseup", onUp);
   }
 
+  const hiddenRowSet = useMemo(() => new Set(sheet.hiddenRows ?? []), [sheet.hiddenRows]);
+  const af = sheet.autoFilterRange;
+
+  function renderBorderEdge(
+    enabled: boolean | undefined,
+    bStyle: string | undefined,
+    bColor: string | undefined,
+  ): string | undefined {
+    if (!enabled) return undefined;
+    const color = bColor ?? "#334155";
+    if (bStyle === "double") return `3px double ${color}`;
+    if (bStyle === "medium") return `2px solid ${color}`;
+    return `1px solid ${color}`;
+  }
+
   function renderDataRow(r: number, isFrozenRow: boolean) {
+    if (hiddenRowSet.has(r)) return null;
     const h = rowHeights[r] ?? DEFAULT_ROW_HEIGHT;
     const isRowSelected = r >= normSel.minRow && r <= normSel.maxRow;
     const stickyTop = isFrozenRow ? frozenRowTops[r] : undefined;
@@ -281,15 +305,37 @@ export function SheetGrid({
             !isFormulaError(cell.value) &&
             coerceNumeric(cell.value) !== null;
 
+          const cfStyle = evaluateConditionalStyle(
+            sheet.conditionalRules,
+            r,
+            c,
+            cell?.value ?? "",
+          );
+          const border = style?.border;
+          const isFilterHeaderCell =
+            Boolean(af) &&
+            af !== null &&
+            af !== undefined &&
+            r === af.startRow &&
+            c >= af.startCol &&
+            c <= af.endCol;
+          const isColFiltered = Boolean(sheet.columnFilters?.[String(c)]);
+
           const tdStyle: CSSProperties = {
             fontWeight: style?.bold ? 700 : undefined,
             fontStyle: style?.italic ? "italic" : undefined,
             textDecoration: style?.underline ? "underline" : undefined,
             fontSize: style?.fontSize ? `${style.fontSize}pt` : undefined,
-            color: isFormulaError(cell?.value ?? "") ? "var(--df-danger)" : style?.color,
-            backgroundColor: style?.backgroundColor,
+            color: isFormulaError(cell?.value ?? "")
+              ? "var(--df-danger)"
+              : cfStyle?.color ?? style?.color,
+            backgroundColor: cfStyle?.backgroundColor ?? style?.backgroundColor,
             textAlign: style?.textAlign ?? (isNumericRight ? "right" : "left"),
             whiteSpace: style?.wrapText ? "pre-wrap" : "nowrap",
+            borderTop: renderBorderEdge(border?.top, border?.style, border?.color),
+            borderRight: renderBorderEdge(border?.right, border?.style, border?.color),
+            borderBottom: renderBorderEdge(border?.bottom, border?.style, border?.color),
+            borderLeft: renderBorderEdge(border?.left, border?.style, border?.color),
             position: isFrozenCol || isFrozenRow ? "sticky" : "relative",
             left: isFrozenCol ? frozenColLefts[c] : undefined,
             top: stickyTop,
@@ -370,7 +416,24 @@ export function SheetGrid({
                   }}
                 />
               ) : (
-                <div className="df-cell-content">{display}</div>
+                <div className="df-cell-content">
+                  <span>{display}</span>
+                  {isFilterHeaderCell && (
+                    <button
+                      type="button"
+                      className={`df-cell-filter-btn ${isColFiltered ? "is-filtered" : ""}`}
+                      title="Filter or sort column"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect();
+                        onOpenFilter(c, rect.left, rect.bottom + 2);
+                      }}
+                    >
+                      ▾
+                    </button>
+                  )}
+                </div>
               )}
 
               {isFillCorner && (
@@ -478,6 +541,12 @@ export function SheetGrid({
             )}
           </tbody>
         </table>
+
+        <ChartOverlay
+          sheet={sheet}
+          onUpdateChart={onUpdateChart}
+          onDeleteChart={onDeleteChart}
+        />
       </div>
     </div>
   );

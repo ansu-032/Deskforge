@@ -1,6 +1,9 @@
 import type {
+  BorderSpec,
   CellData,
+  CellScalar,
   CellStyle,
+  ConditionalRule,
   MergeRange,
   SelectionRange,
   SheetData,
@@ -12,7 +15,7 @@ import {
   parseCellKey,
   shiftFormulaReferences,
 } from "./address";
-import { coerceNumeric, isFormulaError } from "./format";
+import { coerceNumeric, formatDisplayValue, isFormulaError } from "./format";
 import { recalculateWorkbook } from "./formula";
 
 function updateActiveSheet(
@@ -37,6 +40,16 @@ function cleanStyle(style: CellStyle): CellStyle | undefined {
   if (style.textAlign) cleaned.textAlign = style.textAlign;
   if (style.wrapText) cleaned.wrapText = true;
   if (style.numberFormat && style.numberFormat !== "auto") cleaned.numberFormat = style.numberFormat;
+  if (style.border && (style.border.top || style.border.right || style.border.bottom || style.border.left)) {
+    cleaned.border = {
+      ...(style.border.top ? { top: true } : {}),
+      ...(style.border.right ? { right: true } : {}),
+      ...(style.border.bottom ? { bottom: true } : {}),
+      ...(style.border.left ? { left: true } : {}),
+      ...(style.border.style && style.border.style !== "thin" ? { style: style.border.style } : {}),
+      ...(style.border.color ? { color: style.border.color } : {}),
+    };
+  }
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
@@ -332,9 +345,10 @@ export function sortSelectionByColumn(
   sheetIdx: number,
   sel: SelectionRange,
   ascending: boolean,
+  explicitSortCol?: number,
 ): WorkbookData {
   const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
-  const sortCol = sel.anchor.col;
+  const sortCol = explicitSortCol ?? sel.anchor.col;
   if (maxRow <= minRow) return wb;
 
   return updateActiveSheet(wb, sheetIdx, (sheet) => {
@@ -516,4 +530,219 @@ export function computeSelectionStats(
     sum,
     avg: numericCount > 0 ? sum / numericCount : 0,
   };
+}
+
+export type BorderPreset = "none" | "all" | "outer" | "bottom" | "bottom_double" | "top_bottom";
+
+export function applyBorderPreset(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+  preset: BorderPreset,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  return updateActiveSheet(
+    wb,
+    sheetIdx,
+    (sheet) => {
+      const nextCells = { ...sheet.cells };
+      for (let r = minRow; r <= maxRow; r += 1) {
+        for (let c = minCol; c <= maxCol; c += 1) {
+          const key = cellKey(r, c);
+          const existing: CellData = nextCells[key] ?? { raw: "", value: "" };
+          let border: BorderSpec | undefined;
+          if (preset === "all") {
+            border = { top: true, right: true, bottom: true, left: true };
+          } else if (preset === "outer") {
+            border = {
+              top: r === minRow,
+              bottom: r === maxRow,
+              left: c === minCol,
+              right: c === maxCol,
+            };
+          } else if (preset === "bottom") {
+            border = { bottom: true };
+          } else if (preset === "bottom_double") {
+            border = { bottom: true, style: "double" };
+          } else if (preset === "top_bottom") {
+            border = { top: true, bottom: true };
+          }
+
+          const mergedStyle = cleanStyle({ ...(existing.style ?? {}), border });
+          if (existing.raw === "" && !mergedStyle) {
+            delete nextCells[key];
+          } else {
+            nextCells[key] = {
+              ...existing,
+              ...(mergedStyle ? { style: mergedStyle } : { style: undefined }),
+            };
+          }
+        }
+      }
+      return { ...sheet, cells: nextCells };
+    },
+    false,
+  );
+}
+
+export function recomputeAutoFilterHiddenRows(sheet: SheetData): number[] {
+  const af = sheet.autoFilterRange;
+  const colFilters = sheet.columnFilters;
+  if (!af || !colFilters || Object.keys(colFilters).length === 0) {
+    return [];
+  }
+  const hidden: number[] = [];
+  for (let r = af.startRow + 1; r <= af.endRow; r += 1) {
+    let visible = true;
+    for (const [colKey, allowedList] of Object.entries(colFilters)) {
+      const c = Number.parseInt(colKey, 10);
+      if (Number.isNaN(c)) continue;
+      const cell = sheet.cells[cellKey(r, c)];
+      const display = cell ? formatDisplayValue(cell.value, cell.style?.numberFormat) : "";
+      if (!allowedList.includes(display)) {
+        visible = false;
+        break;
+      }
+    }
+    if (!visible) hidden.push(r);
+  }
+  return hidden;
+}
+
+export function detectFilterRange(sheet: SheetData, sel: SelectionRange): MergeRange {
+  const norm = normalizeSelection(sel);
+  if (norm.maxRow > norm.minRow) {
+    return {
+      startRow: norm.minRow,
+      startCol: norm.minCol,
+      endRow: norm.maxRow,
+      endCol: norm.maxCol,
+    };
+  }
+  // Auto-detect contiguous populated block starting at norm.minRow
+  let endRow = norm.minRow;
+  let minCol = norm.minCol;
+  let maxCol = norm.maxCol;
+  for (const key of Object.keys(sheet.cells)) {
+    const coord = parseCellKey(key);
+    if (!coord) continue;
+    const cell = sheet.cells[key];
+    if (!cell || (cell.raw === "" && cell.value === "")) continue;
+    if (coord.row >= norm.minRow) {
+      endRow = Math.max(endRow, coord.row);
+      minCol = Math.min(minCol, coord.col);
+      maxCol = Math.max(maxCol, coord.col);
+    }
+  }
+  return {
+    startRow: norm.minRow,
+    startCol: minCol,
+    endRow: Math.max(norm.minRow + 1, endRow),
+    endCol: Math.max(minCol, maxCol),
+  };
+}
+
+export function toggleSheetAutoFilter(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+): WorkbookData {
+  return updateActiveSheet(
+    wb,
+    sheetIdx,
+    (sheet) => {
+      if (sheet.autoFilterRange) {
+        return {
+          ...sheet,
+          autoFilterRange: null,
+          columnFilters: undefined,
+          hiddenRows: [],
+        };
+      }
+      const detected = detectFilterRange(sheet, sel);
+      return {
+        ...sheet,
+        autoFilterRange: detected,
+        columnFilters: {},
+        hiddenRows: [],
+      };
+    },
+    false,
+  );
+}
+
+export function setColumnFilterValues(
+  wb: WorkbookData,
+  sheetIdx: number,
+  col: number,
+  allowedValues: string[] | null,
+): WorkbookData {
+  return updateActiveSheet(
+    wb,
+    sheetIdx,
+    (sheet) => {
+      const nextFilters = { ...(sheet.columnFilters ?? {}) };
+      if (allowedValues === null) {
+        delete nextFilters[String(col)];
+      } else {
+        nextFilters[String(col)] = allowedValues;
+      }
+      const nextSheet: SheetData = {
+        ...sheet,
+        columnFilters: nextFilters,
+      };
+      nextSheet.hiddenRows = recomputeAutoFilterHiddenRows(nextSheet);
+      return nextSheet;
+    },
+    false,
+  );
+}
+
+export function evaluateConditionalStyle(
+  rules: ConditionalRule[] | undefined,
+  row: number,
+  col: number,
+  value: CellScalar,
+): { backgroundColor?: string; color?: string } | null {
+  if (!rules || rules.length === 0) return null;
+  for (const rule of rules) {
+    const r = rule.range;
+    if (row < r.startRow || row > r.endRow || col < r.startCol || col > r.endCol) {
+      continue;
+    }
+    if (value === "" || value === undefined || value === null) continue;
+
+    let matched = false;
+    if (rule.operator === "contains") {
+      matched = String(value).toLowerCase().includes(rule.value1.toLowerCase());
+    } else if (rule.operator === "equals") {
+      const nVal = coerceNumeric(value);
+      const n1 = coerceNumeric(rule.value1);
+      if (nVal !== null && n1 !== null) matched = nVal === n1;
+      else matched = String(value).toLowerCase() === rule.value1.toLowerCase();
+    } else {
+      const nVal = coerceNumeric(value);
+      const n1 = coerceNumeric(rule.value1);
+      if (nVal !== null && n1 !== null) {
+        if (rule.operator === "gt") matched = nVal > n1;
+        else if (rule.operator === "lt") matched = nVal < n1;
+        else if (rule.operator === "between") {
+          const n2 = coerceNumeric(rule.value2 ?? "");
+          if (n2 !== null) {
+            const lo = Math.min(n1, n2);
+            const hi = Math.max(n1, n2);
+            matched = nVal >= lo && nVal <= hi;
+          }
+        }
+      }
+    }
+
+    if (matched) {
+      return {
+        backgroundColor: rule.backgroundColor,
+        ...(rule.color ? { color: rule.color } : {}),
+      };
+    }
+  }
+  return null;
 }

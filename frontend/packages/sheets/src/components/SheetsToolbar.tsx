@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { StarterTemplate } from "@deskforge/core-ui";
-import type { CellAlign, CellStyle, NumberFormatKind } from "../types";
+import type { BorderPreset } from "../engine/sheetOps";
+import type { CellAlign, CellStyle, ChartType, NumberFormatKind } from "../types";
 
 const TEXT_COLORS = ["#1b212c", "#475569", "#b91c1c", "#1d4ed8", "#15803d", "#7c3aed"];
 const FILL_COLORS: Array<{ label: string; value: string | undefined }> = [
@@ -31,6 +32,7 @@ interface SheetsToolbarProps {
   activeStyle: CellStyle;
   isFrozenRows: boolean;
   isFrozenCols: boolean;
+  hasFilter: boolean;
   hasMergeSelected: boolean;
   canMerge: boolean;
   findOpen: boolean;
@@ -44,9 +46,13 @@ interface SheetsToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onApplyStyle: (patch: Partial<CellStyle>) => void;
+  onApplyBorder: (preset: BorderPreset) => void;
   onToggleMerge: () => void;
   onToggleFreezeRow: () => void;
   onToggleFreezeCol: () => void;
+  onToggleFilter: () => void;
+  onInsertChart: (type: ChartType) => void;
+  onOpenConditionalFormat: () => void;
   onSortAsc: () => void;
   onSortDesc: () => void;
   onInsertRow: () => void;
@@ -86,6 +92,7 @@ export function SheetsToolbar({
   activeStyle,
   isFrozenRows,
   isFrozenCols,
+  hasFilter,
   hasMergeSelected,
   canMerge,
   findOpen,
@@ -99,9 +106,13 @@ export function SheetsToolbar({
   onUndo,
   onRedo,
   onApplyStyle,
+  onApplyBorder,
   onToggleMerge,
   onToggleFreezeRow,
   onToggleFreezeCol,
+  onToggleFilter,
+  onInsertChart,
+  onOpenConditionalFormat,
   onSortAsc,
   onSortDesc,
   onInsertRow,
@@ -112,6 +123,8 @@ export function SheetsToolbar({
   const fmtMenu = usePopup();
   const textColorMenu = usePopup();
   const fillMenu = usePopup();
+  const borderMenu = usePopup();
+  const chartMenu = usePopup();
 
   const activeFormat = activeStyle.numberFormat ?? "auto";
   const formatLabel = NUMBER_FORMAT_OPTIONS.find((f) => f.value === activeFormat)?.label ?? "Automatic";
@@ -330,6 +343,45 @@ export function SheetsToolbar({
             </div>
           )}
         </div>
+
+        <div className="df-dropdown" ref={borderMenu.ref}>
+          <button
+            type="button"
+            className="df-dropdown-trigger"
+            title="Cell Borders"
+            onClick={() => borderMenu.setOpen((p) => !p)}
+          >
+            <span>Borders</span>
+            <span className="df-dropdown-caret">▾</span>
+          </button>
+          {borderMenu.open && (
+            <div className="df-dropdown-menu" role="menu">
+              {(
+                [
+                  ["all", "All Borders"],
+                  ["outer", "Outside Box"],
+                  ["bottom", "Bottom Border"],
+                  ["bottom_double", "Bottom Double"],
+                  ["top_bottom", "Top & Bottom"],
+                  ["none", "Clear Borders"],
+                ] as Array<[BorderPreset, string]>
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  role="menuitem"
+                  className="df-dropdown-option"
+                  onClick={() => {
+                    onApplyBorder(preset);
+                    borderMenu.setOpen(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <span className="df-tool-divider" />
@@ -417,6 +469,59 @@ export function SheetsToolbar({
           onClick={onToggleFreezeCol}
         >
           Freeze Col
+        </button>
+        <button
+          type="button"
+          className={`df-tool-btn ${hasFilter ? "is-active" : ""}`}
+          title="Toggle Auto-Filter on Selection"
+          onClick={onToggleFilter}
+        >
+          Filter
+        </button>
+
+        <div className="df-dropdown" ref={chartMenu.ref}>
+          <button
+            type="button"
+            className="df-dropdown-trigger"
+            title="Insert Chart from Selection"
+            onClick={() => chartMenu.setOpen((p) => !p)}
+          >
+            <span>Chart</span>
+            <span className="df-dropdown-caret">▾</span>
+          </button>
+          {chartMenu.open && (
+            <div className="df-dropdown-menu" role="menu">
+              {(
+                [
+                  ["bar", "Bar Chart"],
+                  ["line", "Line Chart"],
+                  ["pie", "Pie Chart"],
+                ] as Array<[ChartType, string]>
+              ).map(([cType, label]) => (
+                <button
+                  key={cType}
+                  type="button"
+                  role="menuitem"
+                  className="df-dropdown-option"
+                  onClick={() => {
+                    onInsertChart(cType);
+                    chartMenu.setOpen(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="df-tool-btn"
+          title="Conditional Formatting Rules"
+          onClick={onOpenConditionalFormat}
+        >
+          Cond. Format
         </button>
         <button type="button" className="df-tool-btn" title="Sort Ascending" onClick={onSortAsc}>
           A→Z

@@ -724,3 +724,337 @@ body,
     overflow: visible !important;
   }
 }
+
+.df-sheet-zoom-wrap {
+  position: relative;
+}
+
+.df-cell-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.df-cell-content > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.df-cell-filter-btn {
+  flex: 0 0 auto;
+  border: 1px solid var(--df-border);
+  border-radius: 3px;
+  background: var(--df-surface);
+  color: var(--df-text-muted);
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 3px;
+  cursor: pointer;
+}
+
+.df-cell-filter-btn.is-filtered {
+  background: var(--df-accent);
+  border-color: var(--df-accent);
+  color: #ffffff;
+}
+
+.df-filter-popover {
+  position: fixed;
+  z-index: 130;
+  width: 220px;
+  padding: 8px;
+  background: var(--df-surface);
+  border: 1px solid var(--df-border-strong);
+  border-radius: var(--df-radius-md);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-filter-sort-row,
+.df-filter-quick-row,
+.df-filter-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.df-link-action {
+  border: none;
+  background: transparent;
+  color: var(--df-accent);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.df-filter-values {
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.df-filter-value-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.df-filter-value-item:hover {
+  background: var(--df-surface-subtle);
+}
+
+.df-chart-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.df-chart-card {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--df-surface);
+  border: 1px solid var(--df-border-strong);
+  border-radius: var(--df-radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+.df-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--df-surface-subtle);
+  border-bottom: 1px solid var(--df-border);
+  cursor: move;
+  user-select: none;
+}
+
+.df-chart-title {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.df-chart-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.df-chart-mini-btn {
+  border: 1px solid var(--df-border);
+  border-radius: 3px;
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.df-chart-mini-btn.is-active {
+  background: var(--df-accent);
+  border-color: var(--df-accent);
+  color: #ffffff;
+}
+
+.df-chart-edit-row {
+  display: flex;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--df-border);
+  background: var(--df-surface);
+}
+
+.df-chart-edit-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-size: 11.5px;
+}
+
+.df-chart-edit-range {
+  max-width: 82px;
+  font-family: var(--df-font-mono);
+}
+
+.df-chart-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px 0;
+}
+
+.df-chart-empty {
+  font-size: 11.5px;
+  color: var(--df-text-muted);
+  text-align: center;
+  padding: 12px;
+}
+
+.df-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 8px 6px;
+  font-size: 10.5px;
+  color: var(--df-text-muted);
+}
+
+.df-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.df-chart-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.df-chart-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--df-text-muted);
+  border-bottom: 2px solid var(--df-text-muted);
+  cursor: nwse-resize;
+}
+
+.df-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(15, 23, 42, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.df-modal {
+  width: min(440px, 92vw);
+  background: var(--df-surface);
+  border: 1px solid var(--df-border-strong);
+  border-radius: var(--df-radius-md);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+}
+
+.df-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--df-border);
+}
+
+.df-modal-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.df-modal-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.df-cf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-cf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--df-text-muted);
+}
+
+.df-cf-input {
+  padding: 5px 8px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+.df-cf-preset-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--df-border-strong);
+  border-radius: var(--df-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.df-cf-preset-btn.is-selected {
+  outline: 2px solid var(--df-accent);
+  outline-offset: 1px;
+}
+
+.df-cf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--df-border);
+  padding-top: 10px;
+}
+
+.df-cf-list-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.df-cf-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.df-cf-badge {
+  padding: 2px 6px;
+  border-radius: var(--df-radius-sm);
+  font-family: var(--df-font-mono);
+  font-size: 11px;
+}
+
+.df-cf-rule-desc {
+  flex: 1;
+}

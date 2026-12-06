@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyTheme, type StarterTemplate, waitForDesktopApi } from "@deskforge/core-ui";
+import { ColumnFilterPopover, type FilterPopoverState } from "./components/ColumnFilterPopover";
+import { ConditionalFormatModal } from "./components/ConditionalFormatModal";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { FormulaBar } from "./components/FormulaBar";
 import { SheetContextMenu, type SheetContextState } from "./components/SheetContextMenu";
@@ -16,6 +18,7 @@ import {
 import { coerceNumeric } from "./engine/format";
 import { recalculateWorkbook } from "./engine/formula";
 import {
+  applyBorderPreset,
   applyStyleToSelection,
   autoFillCells,
   clearSelectionValues,
@@ -27,11 +30,16 @@ import {
   mergeSelection,
   setCellRaw,
   setCellsBatch,
+  setColumnFilterValues,
   sortSelectionByColumn,
+  toggleSheetAutoFilter,
   unmergeSelection,
 } from "./engine/sheetOps";
 import type {
   CellStyle,
+  ChartConfig,
+  ChartType,
+  ConditionalRule,
   SaveWorkbookResult,
   SelectionRange,
   SheetData,
@@ -82,6 +90,8 @@ export function App() {
   const [templates, setTemplates] = useState<StarterTemplate[]>([]);
   const [recoveryDraft, setRecoveryDraft] = useState<SheetsRecoveryDraft | null>(null);
   const [contextMenu, setContextMenu] = useState<SheetContextState | null>(null);
+  const [filterPopover, setFilterPopover] = useState<FilterPopoverState | null>(null);
+  const [cfModalOpen, setCfModalOpen] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
 
   const apiRef = useRef<SheetsBridgeApi | null>(null);
@@ -596,6 +606,7 @@ export function App() {
           activeStyle={activeStyle}
           isFrozenRows={activeSheet.frozenRows > 0}
           isFrozenCols={activeSheet.frozenCols > 0}
+          hasFilter={Boolean(activeSheet.autoFilterRange)}
           hasMergeSelected={hasMergeSelected}
           canMerge={canMerge}
           findOpen={findOpen}
@@ -610,6 +621,9 @@ export function App() {
           onRedo={handleRedo}
           onApplyStyle={(patch) =>
             commitWorkbook(applyStyleToSelection(workbookRef.current, activeSheetIndex, selection, patch))
+          }
+          onApplyBorder={(preset) =>
+            commitWorkbook(applyBorderPreset(workbookRef.current, activeSheetIndex, selection, preset))
           }
           onToggleMerge={() => {
             if (hasMergeSelected) {
@@ -632,6 +646,30 @@ export function App() {
             );
             commitWorkbook({ ...workbook, sheets: nextSheets }, false);
           }}
+          onToggleFilter={() =>
+            commitWorkbook(toggleSheetAutoFilter(workbookRef.current, activeSheetIndex, selection), false)
+          }
+          onInsertChart={(cType: ChartType) => {
+            const rangeStr =
+              normSel.maxRow > normSel.minRow
+                ? `${formatCellRef(normSel.minRow, normSel.minCol)}:${formatCellRef(normSel.maxRow, normSel.maxCol)}`
+                : "A1:C5";
+            const newChart: ChartConfig = {
+              id: `chart_${Date.now()}`,
+              type: cType,
+              title: `${cType.charAt(0).toUpperCase() + cType.slice(1)} Chart`,
+              dataRange: rangeStr,
+              x: 340 + ((activeSheet.charts?.length ?? 0) % 3) * 32,
+              y: 52 + ((activeSheet.charts?.length ?? 0) % 3) * 32,
+              width: 380,
+              height: 250,
+            };
+            const nextSheets = workbook.sheets.map((s, idx) =>
+              idx === activeSheetIndex ? { ...s, charts: [...(s.charts ?? []), newChart] } : s,
+            );
+            commitWorkbook({ ...workbook, sheets: nextSheets });
+          }}
+          onOpenConditionalFormat={() => setCfModalOpen(true)}
           onSortAsc={() =>
             commitWorkbook(sortSelectionByColumn(workbookRef.current, activeSheetIndex, selection, true))
           }
@@ -761,9 +799,82 @@ export function App() {
               autoFillCells(workbookRef.current, activeSheetIndex, selection, targetEndRow, targetEndCol),
             )
           }
+          onOpenFilter={(col, x, y) => setFilterPopover({ col, x, y })}
+          onUpdateChart={(updated) => {
+            const nextSheets = workbook.sheets.map((s, idx) =>
+              idx === activeSheetIndex
+                ? { ...s, charts: (s.charts ?? []).map((c) => (c.id === updated.id ? updated : c)) }
+                : s,
+            );
+            commitWorkbook({ ...workbook, sheets: nextSheets }, false);
+          }}
+          onDeleteChart={(chartId) => {
+            const nextSheets = workbook.sheets.map((s, idx) =>
+              idx === activeSheetIndex
+                ? { ...s, charts: (s.charts ?? []).filter((c) => c.id !== chartId) }
+                : s,
+            );
+            commitWorkbook({ ...workbook, sheets: nextSheets });
+          }}
           onContextMenu={(x, y, row, col) => setContextMenu({ x, y, row, col })}
         />
       </main>
+
+      <ColumnFilterPopover
+        sheet={activeSheet}
+        state={filterPopover}
+        onSortCol={(col, asc) => {
+          const af = activeSheet.autoFilterRange;
+          if (!af) return;
+          commitWorkbook(
+            sortSelectionByColumn(
+              workbookRef.current,
+              activeSheetIndex,
+              {
+                anchor: { row: af.startRow + 1, col: af.startCol },
+                focus: { row: af.endRow, col: af.endCol },
+              },
+              asc,
+              col,
+            ),
+          );
+        }}
+        onApplyFilter={(col, allowed) =>
+          commitWorkbook(setColumnFilterValues(workbookRef.current, activeSheetIndex, col, allowed), false)
+        }
+        onClose={() => setFilterPopover(null)}
+      />
+
+      <ConditionalFormatModal
+        open={cfModalOpen}
+        selectionRange={{
+          startRow: normSel.minRow,
+          startCol: normSel.minCol,
+          endRow: normSel.maxRow,
+          endCol: normSel.maxCol,
+        }}
+        rules={activeSheet.conditionalRules ?? []}
+        onAddRule={(rule: ConditionalRule) => {
+          const nextSheets = workbook.sheets.map((s, idx) =>
+            idx === activeSheetIndex
+              ? { ...s, conditionalRules: [...(s.conditionalRules ?? []), rule] }
+              : s,
+          );
+          commitWorkbook({ ...workbook, sheets: nextSheets });
+        }}
+        onDeleteRule={(ruleId) => {
+          const nextSheets = workbook.sheets.map((s, idx) =>
+            idx === activeSheetIndex
+              ? {
+                  ...s,
+                  conditionalRules: (s.conditionalRules ?? []).filter((r) => r.id !== ruleId),
+                }
+              : s,
+          );
+          commitWorkbook({ ...workbook, sheets: nextSheets });
+        }}
+        onClose={() => setCfModalOpen(false)}
+      />
 
       <SheetTabs
         sheets={workbook.sheets}

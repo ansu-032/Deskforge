@@ -106,3 +106,69 @@ def test_csv_roundtrip_and_guards(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(xlsx_io, "MAX_CSV_BYTES", 5)
     with pytest.raises(ValueError, match="too large"):
         read_csv_workbook(csv_path)
+
+
+def test_xlsx_roundtrip_borders_autofilter_charts_and_conditional_rules(tmp_path: Path) -> None:
+    target = tmp_path / "analytics.xlsx"
+    wb_json = {
+        "activeSheetIndex": 0,
+        "sheets": [
+            {
+                "name": "Q1",
+                "rowCount": 100,
+                "colCount": 26,
+                "colWidths": {},
+                "rowHeights": {},
+                "frozenRows": 1,
+                "frozenCols": 0,
+                "merges": [],
+                "autoFilterRange": {"startRow": 0, "startCol": 0, "endRow": 2, "endCol": 1},
+                "hiddenRows": [1],
+                "charts": [
+                    {
+                        "id": "chart_1",
+                        "type": "bar",
+                        "title": "Revenue",
+                        "dataRange": "A1:B3",
+                        "x": 360,
+                        "y": 40,
+                        "width": 380,
+                        "height": 250,
+                    }
+                ],
+                "conditionalRules": [
+                    {
+                        "id": "cf_1",
+                        "range": {"startRow": 1, "startCol": 1, "endRow": 2, "endCol": 1},
+                        "operator": "gt",
+                        "value1": "120",
+                        "backgroundColor": "#dcfce7",
+                    }
+                ],
+                "cells": {
+                    "0,0": {"raw": "Month", "value": "Month", "style": {"bold": True, "border": {"bottom": True, "style": "double"}}},
+                    "0,1": {"raw": "Total", "value": "Total", "style": {"bold": True, "border": {"bottom": True, "style": "double"}}},
+                    "1,0": {"raw": "Jan", "value": "Jan"},
+                    "1,1": {"raw": "100", "value": 100},
+                    "2,0": {"raw": "Feb", "value": "Feb"},
+                    "2,1": {"raw": "180", "value": 180},
+                },
+            }
+        ],
+    }
+
+    write_xlsx(wb_json, target)
+    loaded = read_xlsx(target)
+    s0 = loaded["sheets"][0]
+
+    assert s0["cells"]["0,0"]["style"]["border"]["bottom"] is True
+    assert s0["cells"]["0,0"]["style"]["border"]["style"] == "double"
+    assert s0["autoFilterRange"] == {"startRow": 0, "startCol": 0, "endRow": 2, "endCol": 1}
+    assert s0["hiddenRows"] == [1]
+    assert len(s0["charts"]) == 1
+    assert s0["charts"][0]["type"] == "bar"
+    assert s0["charts"][0]["title"] == "Revenue"
+    assert s0["charts"][0]["dataRange"] == "A1:B3"
+    assert len(s0["conditionalRules"]) == 1
+    assert s0["conditionalRules"][0]["operator"] == "gt"
+    assert s0["conditionalRules"][0]["value1"] == "120"
