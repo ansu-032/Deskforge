@@ -3,6 +3,7 @@ import type {
   AppStatus,
   OpenDocumentResult,
   RecentFile,
+  StarterTemplate,
   ThemeMode,
   WriterContext,
 } from "./types";
@@ -12,11 +13,19 @@ export interface PywebviewApi {
   get_config(): Promise<AppConfig>;
   set_theme(theme: ThemeMode): Promise<AppConfig>;
   list_apps(): Promise<AppStatus[]>;
+  list_fonts(): Promise<string[]>;
   list_recent_files(app_id?: string | null): Promise<RecentFile[]>;
   remove_recent_file(file_path: string): Promise<boolean>;
-  open_app(app_id: string, file_path?: string | null): Promise<{ ok: boolean; app_id: string }>;
+  open_app(
+    app_id: string,
+    file_path?: string | null,
+    template?: string | null,
+  ): Promise<{ ok: boolean; app_id: string }>;
   open_file_dialog(file_types?: string[] | null): Promise<string | null>;
+  save_file_dialog(default_filename?: string, file_types?: string[] | null): Promise<string | null>;
+  set_window_title(title: string): Promise<boolean>;
   open_document_from_home(): Promise<OpenDocumentResult>;
+  list_templates?: () => Promise<StarterTemplate[]>;
   get_initial_context?: () => Promise<WriterContext>;
 }
 

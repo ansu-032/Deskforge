@@ -19,3 +19,23 @@ def test_resolve_respects_xdg_env(monkeypatch, tmp_path: Path) -> None:
     assert paths.config_dir.is_dir()
     assert paths.recovery_dir.is_dir()
     assert paths.logs_dir.is_dir()
+
+
+def test_default_save_directory_uses_home_deskforge_or_existing_parent(
+    monkeypatch, tmp_path: Path
+) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    paths = DeskforgePaths.resolve()
+    default_dir = paths.default_save_directory(None)
+    assert default_dir == fake_home / "Deskforge"
+    assert default_dir.is_dir()
+
+    existing_dir = tmp_path / "projects"
+    existing_dir.mkdir()
+    existing_file = existing_dir / "report.docx"
+    existing_file.write_text("data", encoding="utf-8")
+
+    assert paths.default_save_directory(existing_file) == existing_dir

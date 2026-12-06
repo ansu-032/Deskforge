@@ -10,3 +10,32 @@ class HomeBridge(CoreBridge):
 
     def __init__(self) -> None:
         super().__init__(app_id="home")
+
+    def list_templates(self) -> list[dict[str, str]]:
+        """Return offline starter templates launchable from Deskforge Home."""
+        return [
+            {
+                "id": "blank",
+                "app_id": "writer",
+                "name": "Blank Document",
+                "description": "Clean page with standard margins.",
+            },
+            {
+                "id": "resume",
+                "app_id": "writer",
+                "name": "Clean Resume",
+                "description": "Structured CV layout with summary, experience, and skills.",
+            },
+            {
+                "id": "report",
+                "app_id": "writer",
+                "name": "Project Report",
+                "description": "Executive summary, findings table, and next steps.",
+            },
+            {
+                "id": "letter",
+                "app_id": "writer",
+                "name": "Formal Letter",
+                "description": "Sender header, date, salutation, and sign-off.",
+            },
+        ]

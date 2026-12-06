@@ -9,11 +9,21 @@ from pathlib import Path
 from typing import Any
 
 from deskforge_core.config import ConfigStore, ThemeMode
+from deskforge_core.fonts import list_system_fonts
 from deskforge_core.paths import DeskforgePaths
 from deskforge_core.recent_files import RecentFilesStore
 from deskforge_core.registry import discover_apps, launch_app, resolve_app_for_file
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_dialog_result(selection: Any) -> str | None:
+    """Normalize pywebview file dialog return values across platforms."""
+    if not selection:
+        return None
+    if isinstance(selection, (list, tuple)):
+        return str(selection[0]) if selection else None
+    return str(selection)
 
 
 class CoreBridge:
@@ -31,6 +41,13 @@ class CoreBridge:
         """Bind the active pywebview window once created."""
         self._window = window
 
+    def set_window_title(self, title: str) -> bool:
+        """Update the native window title if attached."""
+        if self._window is None:
+            return False
+        self._window.set_title(title)
+        return True
+
     def get_app_info(self) -> dict[str, object]:
         return {
             "app_id": self._app_id,
@@ -47,6 +64,10 @@ class CoreBridge:
     def list_apps(self) -> list[dict[str, object]]:
         return [status.to_dict() for status in discover_apps()]
 
+    def list_fonts(self) -> list[str]:
+        """Return all installed font family names available on this machine."""
+        return list_system_fonts()
+
     def list_recent_files(self, app_id: str | None = None) -> list[dict[str, object]]:
         limit = self._config_store.load().recent_limit
         return [item.to_dict() for item in self._recent_store.list_recent(app_id=app_id, limit=limit)]
@@ -55,13 +76,22 @@ class CoreBridge:
         self._recent_store.remove(file_path)
         return True
 
-    def open_app(self, app_id: str, file_path: str | None = None) -> dict[str, object]:
+    def open_app(
+        self,
+        app_id: str,
+        file_path: str | None = None,
+        template: str | None = None,
+    ) -> dict[str, object]:
         """Launch a Deskforge app in a new independent window."""
-        launch_app(app_id, file_path=file_path)
+        launch_app(app_id, file_path=file_path, template=template)
         return {"ok": True, "app_id": app_id}
 
-    def open_file_dialog(self, file_types: list[str] | None = None) -> str | None:
-        """Show native Ubuntu file chooser and open the selected file."""
+    def open_file_dialog(
+        self,
+        file_types: list[str] | None = None,
+        directory: str | None = None,
+    ) -> str | None:
+        """Show native Ubuntu file chooser and return the selected path."""
         if self._window is None:
             return None
         import webview
@@ -69,19 +99,38 @@ class CoreBridge:
         types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
         selection = self._window.create_file_dialog(
             webview.OPEN_DIALOG,
+            directory=directory or "",
             allow_multiple=False,
             file_types=types_tuple,
         )
-        if not selection:
+        return _normalize_dialog_result(selection)
+
+    def save_file_dialog(
+        self,
+        default_filename: str = "Untitled",
+        file_types: list[str] | None = None,
+        directory: str | None = None,
+    ) -> str | None:
+        """Show native Ubuntu save file chooser and return the chosen path."""
+        if self._window is None:
             return None
-        return str(selection[0])
+        import webview
+
+        types_tuple = tuple(file_types) if file_types else ("All files (*.*)",)
+        selection = self._window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            directory=directory or "",
+            save_filename=default_filename,
+            file_types=types_tuple,
+        )
+        return _normalize_dialog_result(selection)
 
     def open_document_from_home(self) -> dict[str, object]:
         """Pick a local document and launch its matching Deskforge app window."""
         chosen = self.open_file_dialog(
             [
-                "Office Documents (*.docx;*.xlsx;*.csv;*.pptx)",
-                "Word Documents (*.docx)",
+                "Office & Text Documents (*.docx;*.txt;*.md;*.xlsx;*.csv;*.pptx)",
+                "Word & Text Documents (*.docx;*.txt;*.md)",
                 "Spreadsheets (*.xlsx;*.csv)",
                 "Presentations (*.pptx)",
             ]
@@ -119,6 +168,19 @@ def resolve_frontend_target(app_id: str, package_dir: Path) -> str:
     )
 
 
+def _configure_gtk_webview(window: Any) -> None:
+    """Enable native WebKitGTK spellchecking once the desktop window starts."""
+    try:
+        webkit_view = getattr(getattr(window, "native", None), "webview", None)
+        if webkit_view is None:
+            return
+        ctx = webkit_view.get_context()
+        ctx.set_spell_checking_enabled(True)
+        ctx.set_spell_checking_languages(["en_US", "en"])
+    except Exception:
+        logger.debug("Could not configure WebKitGTK spellchecking", exc_info=True)
+
+
 def run_window(
     *,
     app_id: str,
@@ -146,4 +208,4 @@ def run_window(
     )
     bridge.attach_window(window)
     debug = os.environ.get("DESKFORGE_DEBUG") == "1"
-    webview.start(debug=debug)
+    webview.start(func=_configure_gtk_webview, args=(window,), debug=debug)
