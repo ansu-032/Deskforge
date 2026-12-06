@@ -49,8 +49,11 @@ class DeskforgePaths:
 
     @property
     def documents_dir(self) -> Path:
-        """Default user-facing folder under home for saving new Deskforge files."""
-        return Path.home() / "Deskforge"
+        """Default user-facing folder under real Home for saving new Deskforge files."""
+        snap_name = os.environ.get("SNAP_NAME", "")
+        real_home = os.environ.get("SNAP_REAL_HOME") if snap_name.startswith("deskforge") else None
+        base_home = Path(real_home) if real_home else Path.home()
+        return base_home / "Deskforge"
 
     def default_save_directory(self, current_file: Path | None = None) -> Path:
         """Return existing file's folder, or ensure and return ~/Deskforge for new files."""

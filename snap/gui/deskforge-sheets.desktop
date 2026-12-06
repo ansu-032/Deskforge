@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Deskforge Sheets
+Comment=Edit spreadsheets and formulas offline (.xlsx, .csv, and PDF)
+Exec=deskforge.deskforge-sheets %f
+Icon=${SNAP}/meta/gui/deskforge-sheets.svg
+Terminal=false
+Categories=Office;Spreadsheet;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;
+StartupNotify=true
+StartupWMClass=deskforge-sheets

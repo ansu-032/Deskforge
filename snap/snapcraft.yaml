@@ -1,0 +1,91 @@
+name: deskforge
+title: Deskforge
+version: "1.0.0"
+base: core24
+summary: Offline Writer (.docx, PDF) and Sheets (.xlsx, .csv, PDF) office suite
+description: |
+  Deskforge is a fast, 100% local desktop office suite that keeps every document,
+  spreadsheet, crash-recovery draft, and setting strictly on your own computer.
+
+  Included standalone applications:
+  - Deskforge Writer: Multi-page Word (.docx), plain text (.txt), and Markdown (.md)
+    editor with tables, image cropping/filters, spellcheck, AutoCorrect, templates,
+    headers/footers, and direct PDF export.
+  - Deskforge Sheets: Spreadsheet editor (.xlsx and .csv) with formulas, charts
+    (bar, line, pie), conditional formatting, borders, auto-filter, freeze panes,
+    cell merging, templates, and direct PDF export.
+grade: stable
+confinement: strict
+icon: snap/gui/deskforge.svg
+
+apps:
+  deskforge-writer:
+    command: bin/deskforge-writer
+    extensions: [gnome]
+    environment:
+      PYTHONPATH: $SNAP/usr/lib/python3/dist-packages
+    plugs:
+      - home
+      - removable-media
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - gpu-2404
+
+  deskforge-sheets:
+    command: bin/deskforge-sheets
+    extensions: [gnome]
+    environment:
+      PYTHONPATH: $SNAP/usr/lib/python3/dist-packages
+    plugs:
+      - home
+      - removable-media
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - gpu-2404
+
+parts:
+  frontend-ui:
+    plugin: nil
+    source: frontend
+    build-snaps:
+      - node/20/stable
+    override-build: |
+      npm ci
+      npm run build
+      mkdir -p "$CRAFT_PART_INSTALL/share/writer_ui_dist"
+      mkdir -p "$CRAFT_PART_INSTALL/share/sheets_ui_dist"
+      cp -r packages/writer/dist/. "$CRAFT_PART_INSTALL/share/writer_ui_dist/"
+      cp -r packages/sheets/dist/. "$CRAFT_PART_INSTALL/share/sheets_ui_dist/"
+    prime:
+      - -share/writer_ui_dist
+      - -share/sheets_ui_dist
+
+  deskforge-apps:
+    after: [frontend-ui]
+    plugin: nil
+    source: .
+    build-packages:
+      - python3-pip
+      - python3-venv
+    stage-packages:
+      - python3-gi
+      - python3-gi-cairo
+      - gir1.2-gtk-3.0
+      - gir1.2-webkit2-4.1
+      - fontconfig
+    override-build: |
+      python3 -m venv --system-site-packages "$CRAFT_PART_INSTALL"
+      "$CRAFT_PART_INSTALL/bin/pip" install --upgrade pip setuptools wheel
+      "$CRAFT_PART_INSTALL/bin/pip" install ./core ./apps/writer ./apps/sheets
+      SITE_PKG="$("$CRAFT_PART_INSTALL/bin/python3" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+      mkdir -p "$SITE_PKG/deskforge_writer/ui_dist" "$SITE_PKG/deskforge_sheets/ui_dist"
+      cp -r "$CRAFT_STAGE/share/writer_ui_dist/." "$SITE_PKG/deskforge_writer/ui_dist/"
+      cp -r "$CRAFT_STAGE/share/sheets_ui_dist/." "$SITE_PKG/deskforge_sheets/ui_dist/"
+      mkdir -p "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps"
+      cp snap/gui/*.svg "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/"

@@ -202,6 +202,13 @@ def resolve_frontend_target(app_id: str, package_dir: Path) -> str:
 def resolve_app_icon_path(app_id: str, package_dir: Path) -> Path | None:
     """Locate the Deskforge composite SVG icon for this app ID."""
     candidates: list[Path] = []
+    snap_root = os.environ.get("SNAP")
+    if snap_root:
+        snap_path = Path(snap_root)
+        candidates.append(snap_path / "meta" / "gui" / f"deskforge-{app_id}.svg")
+        candidates.append(
+            snap_path / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / f"deskforge-{app_id}.svg"
+        )
     for ancestor in package_dir.parents:
         icons_dir = ancestor / "packaging" / "linux" / "icons"
         candidates.append(icons_dir / f"deskforge-{app_id}.svg")

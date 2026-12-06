@@ -39,3 +39,10 @@ def test_default_save_directory_uses_home_deskforge_or_existing_parent(
     existing_file.write_text("data", encoding="utf-8")
 
     assert paths.default_save_directory(existing_file) == existing_dir
+
+    real_home = tmp_path / "real_home"
+    real_home.mkdir()
+    monkeypatch.setenv("SNAP_NAME", "deskforge-writer")
+    monkeypatch.setenv("SNAP_REAL_HOME", str(real_home))
+    assert paths.documents_dir == real_home / "Deskforge"
+    assert paths.default_save_directory(None) == real_home / "Deskforge"
