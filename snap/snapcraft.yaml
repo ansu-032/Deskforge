@@ -17,6 +17,10 @@ description: |
 grade: stable
 confinement: strict
 icon: snap/gui/deskforge.svg
+contact: https://github.com/ansu-032/Deskforge/issues
+website: https://github.com/ansu-032/Deskforge
+source-code: https://github.com/ansu-032/Deskforge
+issues: https://github.com/ansu-032/Deskforge/issues
 
 apps:
   deskforge-writer:
