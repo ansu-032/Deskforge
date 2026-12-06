@@ -22,8 +22,6 @@ apps:
   deskforge-writer:
     command: bin/deskforge-writer
     extensions: [gnome]
-    environment:
-      PYTHONPATH: $SNAP/usr/lib/python3/dist-packages
     plugs:
       - home
       - removable-media
@@ -37,8 +35,6 @@ apps:
   deskforge-sheets:
     command: bin/deskforge-sheets
     extensions: [gnome]
-    environment:
-      PYTHONPATH: $SNAP/usr/lib/python3/dist-packages
     plugs:
       - home
       - removable-media
@@ -56,7 +52,7 @@ parts:
     build-snaps:
       - node/20/stable
     override-build: |
-      npm ci
+      npm install --no-audit --no-fund
       npm run build
       mkdir -p "$CRAFT_PART_INSTALL/share/writer_ui_dist"
       mkdir -p "$CRAFT_PART_INSTALL/share/sheets_ui_dist"
@@ -73,6 +69,8 @@ parts:
     build-packages:
       - python3-pip
       - python3-venv
+      - python3-setuptools
+      - python3-wheel
     stage-packages:
       - python3-gi
       - python3-gi-cairo
@@ -80,12 +78,18 @@ parts:
       - gir1.2-webkit2-4.1
       - fontconfig
     override-build: |
-      python3 -m venv --system-site-packages "$CRAFT_PART_INSTALL"
-      "$CRAFT_PART_INSTALL/bin/pip" install --upgrade pip setuptools wheel
-      "$CRAFT_PART_INSTALL/bin/pip" install ./core ./apps/writer ./apps/sheets
+      # Prevent gnome-46 SDK's Python 3.10 PYTHONPATH from shadowing core24 Python 3.12 pip
+      unset PYTHONPATH
+      /usr/bin/python3 -m venv --clear --system-site-packages "$CRAFT_PART_INSTALL"
+      "$CRAFT_PART_INSTALL/bin/python3" -m pip install --upgrade pip setuptools wheel
+      "$CRAFT_PART_INSTALL/bin/python3" -m pip install --no-build-isolation ./core ./apps/writer ./apps/sheets
       SITE_PKG="$("$CRAFT_PART_INSTALL/bin/python3" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
       mkdir -p "$SITE_PKG/deskforge_writer/ui_dist" "$SITE_PKG/deskforge_sheets/ui_dist"
       cp -r "$CRAFT_STAGE/share/writer_ui_dist/." "$SITE_PKG/deskforge_writer/ui_dist/"
       cp -r "$CRAFT_STAGE/share/sheets_ui_dist/." "$SITE_PKG/deskforge_sheets/ui_dist/"
       mkdir -p "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps"
       cp snap/gui/*.svg "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/"
+
+      printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_writer.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-writer"
+      printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_sheets.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-sheets"
+      chmod 755 "$CRAFT_PART_INSTALL/bin/deskforge-writer" "$CRAFT_PART_INSTALL/bin/deskforge-sheets"
