@@ -58,13 +58,17 @@ class CoreBridge:
         }
 
     def get_config(self) -> dict[str, object]:
-        return self._config_store.load().to_dict()
+        cfg = self._config_store.load()
+        data = cfg.to_dict()
+        data["privacy_notice_seen"] = self._app_id in cfg.privacy_notice_seen_apps
+        return data
 
     def set_theme(self, theme: ThemeMode) -> dict[str, object]:
         return self._config_store.set_theme(theme).to_dict()
 
     def acknowledge_privacy_notice(self) -> dict[str, object]:
-        return self._config_store.acknowledge_privacy_notice().to_dict()
+        self._config_store.acknowledge_privacy_notice(self._app_id)
+        return self.get_config()
 
     def set_check_updates(self, enabled: bool) -> dict[str, object]:
         return self._config_store.set_check_updates(enabled).to_dict()
@@ -195,8 +199,42 @@ def resolve_frontend_target(app_id: str, package_dir: Path) -> str:
     )
 
 
-def _configure_gtk_webview(window: Any) -> None:
-    """Enable native WebKitGTK spellchecking once the desktop window starts."""
+def resolve_app_icon_path(app_id: str, package_dir: Path) -> Path | None:
+    """Locate the Deskforge composite SVG icon for this app ID."""
+    candidates: list[Path] = []
+    for ancestor in package_dir.parents:
+        icons_dir = ancestor / "packaging" / "linux" / "icons"
+        candidates.append(icons_dir / f"deskforge-{app_id}.svg")
+        candidates.append(icons_dir / "deskforge.svg")
+    installed_icons = Path.home() / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps"
+    candidates.append(installed_icons / f"deskforge-{app_id}.svg")
+    candidates.append(installed_icons / "deskforge.svg")
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _configure_gtk_webview(window: Any, app_id: str = "writer", icon_path: Path | None = None) -> None:
+    """Configure WebKitGTK spellchecking and GTK window icon/app-id on every window."""
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf, GLib, Gtk
+
+        GLib.set_prgname(f"deskforge-{app_id}")
+        if icon_path is not None and icon_path.is_file():
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon_path), 128, 128, True)
+            Gtk.Window.set_default_icon(pixbuf)
+            gtk_win = getattr(window, "native", None)
+            if gtk_win is not None and hasattr(gtk_win, "set_icon"):
+                gtk_win.set_icon(pixbuf)
+    except Exception:
+        logger.debug("Could not apply GTK window icon", exc_info=True)
+
     try:
         webkit_view = getattr(getattr(window, "native", None), "webview", None)
         if webkit_view is None:
@@ -221,6 +259,21 @@ def run_window(
     """Create and start a pywebview desktop window for a Deskforge app."""
     import webview
 
+    icon_path = resolve_app_icon_path(app_id, package_dir)
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf, GLib, Gtk
+
+        GLib.set_prgname(f"deskforge-{app_id}")
+        if icon_path is not None and icon_path.is_file():
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon_path), 128, 128, True)
+            Gtk.Window.set_default_icon(pixbuf)
+    except Exception:
+        logger.debug("Could not preconfigure GLib prgname / default GTK icon", exc_info=True)
+
     target_url = resolve_frontend_target(app_id, package_dir)
     logger.info("Starting %s window (%s)", app_id, target_url)
 
@@ -235,4 +288,4 @@ def run_window(
     )
     bridge.attach_window(window)
     debug = os.environ.get("DESKFORGE_DEBUG") == "1"
-    webview.start(func=_configure_gtk_webview, args=(window,), debug=debug)
+    webview.start(func=_configure_gtk_webview, args=(window, app_id, icon_path), debug=debug)
