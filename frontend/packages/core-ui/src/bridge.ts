@@ -5,6 +5,7 @@ import type {
   RecentFile,
   StarterTemplate,
   ThemeMode,
+  UpdateCheckResult,
   WriterContext,
 } from "./types";
 
@@ -12,6 +13,10 @@ export interface PywebviewApi {
   get_app_info(): Promise<{ app_id: string; platform: string; offline_only: boolean }>;
   get_config(): Promise<AppConfig>;
   set_theme(theme: ThemeMode): Promise<AppConfig>;
+  acknowledge_privacy_notice?: () => Promise<AppConfig>;
+  set_check_updates?: (enabled: boolean) => Promise<AppConfig>;
+  check_for_updates?: (force?: boolean) => Promise<UpdateCheckResult>;
+  open_external_url?: (url: string) => Promise<boolean>;
   list_apps(): Promise<AppStatus[]>;
   list_fonts(): Promise<string[]>;
   list_recent_files(app_id?: string | null): Promise<RecentFile[]>;

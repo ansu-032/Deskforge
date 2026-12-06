@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import logging
 import mimetypes
-import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -152,6 +151,35 @@ class WriterBridge(CoreBridge):
                 "recovery_draft": None,
             }
 
+    def open_file_in_window(self, file_path: str) -> dict[str, Any]:
+        """Open a file into the current Writer window when no file is active."""
+        prev_file = self._current_file
+        prev_key = self._recovery_key
+        prev_source_dir = self._source_dir
+        prev_suggested = self._suggested_name
+        prev_dirty = self._is_dirty
+
+        target = Path(file_path).expanduser().resolve()
+        self._current_file = target
+        self._initial_template = None
+        self._source_dir = None
+        self._suggested_name = None
+        self._recovery_key = self._recovery.key_for_file(target)
+
+        result = self.load_document()
+        if not result.get("ok"):
+            self._current_file = prev_file
+            self._recovery_key = prev_key
+            self._source_dir = prev_source_dir
+            self._suggested_name = prev_suggested
+            self._is_dirty = prev_dirty
+            self._sync_window_title()
+            return result
+
+        if prev_key != self._recovery_key:
+            self._recovery.clear_draft(prev_key)
+        return result
+
     def set_dirty(self, dirty: bool) -> bool:
         """Update dirty state and reflect unsaved marker in window title."""
         self._is_dirty = bool(dirty)
@@ -230,8 +258,15 @@ class WriterBridge(CoreBridge):
 
     def export_pdf(self, page_setup: dict[str, Any] | None = None) -> dict[str, Any]:
         """Prompt for a .pdf output path and export the current document cleanly."""
-        base_stem = self._current_file.stem if self._current_file else "Untitled"
-        target_dir = self._paths.default_save_directory(self._current_file)
+        base_stem = (
+            self._current_file.stem
+            if self._current_file
+            else (Path(self._suggested_name).stem if self._suggested_name else "Untitled")
+        )
+        hint_path = self._current_file or (
+            self._source_dir / f"{base_stem}.pdf" if self._source_dir else None
+        )
+        target_dir = self._paths.default_save_directory(hint_path)
         chosen = self.save_file_dialog(
             default_filename=f"{base_stem}.pdf",
             file_types=["PDF Documents (*.pdf)"],
@@ -272,10 +307,3 @@ class WriterBridge(CoreBridge):
             "name": path.name,
             "data_url": f"data:{mime};base64,{b64}",
         }
-
-    def open_external_url(self, url: str) -> bool:
-        """Open an http/https/mailto link in the system browser if explicitly clicked."""
-        trimmed = url.strip()
-        if not trimmed.startswith(("http://", "https://", "mailto:")):
-            return False
-        return webbrowser.open(trimmed)

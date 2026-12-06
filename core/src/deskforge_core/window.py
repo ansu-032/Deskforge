@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from deskforge_core.fonts import list_system_fonts
 from deskforge_core.paths import DeskforgePaths
 from deskforge_core.recent_files import RecentFilesStore
 from deskforge_core.registry import discover_apps, launch_app, resolve_app_for_file
+from deskforge_core.updater import CURRENT_VERSION, GITHUB_RELEASES_PAGE, check_for_updates
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,31 @@ class CoreBridge:
 
     def set_theme(self, theme: ThemeMode) -> dict[str, object]:
         return self._config_store.set_theme(theme).to_dict()
+
+    def acknowledge_privacy_notice(self) -> dict[str, object]:
+        return self._config_store.acknowledge_privacy_notice().to_dict()
+
+    def set_check_updates(self, enabled: bool) -> dict[str, object]:
+        return self._config_store.set_check_updates(enabled).to_dict()
+
+    def check_for_updates(self, force: bool = False) -> dict[str, object]:
+        config = self._config_store.load()
+        if not force and not config.check_updates:
+            return {
+                "ok": True,
+                "status": "disabled",
+                "update_available": False,
+                "current_version": CURRENT_VERSION,
+                "release_url": GITHUB_RELEASES_PAGE,
+            }
+        return check_for_updates()
+
+    def open_external_url(self, url: str) -> bool:
+        """Open an http/https/mailto URL in the system browser if explicitly clicked."""
+        trimmed = url.strip()
+        if not trimmed.startswith(("http://", "https://", "mailto:")):
+            return False
+        return webbrowser.open(trimmed)
 
     def list_apps(self) -> list[dict[str, object]]:
         return [status.to_dict() for status in discover_apps()]

@@ -134,6 +134,29 @@ class SheetsBridge(CoreBridge):
                 "recovery_draft": None,
             }
 
+    def open_file_in_window(self, file_path: str) -> dict[str, Any]:
+        """Open a file into the current Sheets window when no file is active."""
+        prev_file = self._current_file
+        prev_key = self._recovery_key
+        prev_dirty = self._is_dirty
+
+        target = Path(file_path).expanduser().resolve()
+        self._current_file = target
+        self._initial_template = None
+        self._recovery_key = self._recovery.key_for_file(target)
+
+        result = self.load_workbook()
+        if not result.get("ok"):
+            self._current_file = prev_file
+            self._recovery_key = prev_key
+            self._is_dirty = prev_dirty
+            self._sync_window_title()
+            return result
+
+        if prev_key != self._recovery_key:
+            self._recovery.clear_draft(prev_key)
+        return result
+
     def set_dirty(self, dirty: bool) -> bool:
         self._is_dirty = bool(dirty)
         self._sync_window_title()

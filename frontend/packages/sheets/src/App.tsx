@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, type StarterTemplate, waitForDesktopApi } from "@deskforge/core-ui";
+import {
+  applyTheme,
+  PrivacyNoticeModal,
+  type StarterTemplate,
+  type UpdateCheckResult,
+  UpdateStatusControl,
+  waitForDesktopApi,
+} from "@deskforge/core-ui";
 import { ColumnFilterPopover, type FilterPopoverState } from "./components/ColumnFilterPopover";
 import { ConditionalFormatModal } from "./components/ConditionalFormatModal";
 import { FindReplaceBar } from "./components/FindReplaceBar";
@@ -40,6 +47,7 @@ import type {
   ChartConfig,
   ChartType,
   ConditionalRule,
+  LoadWorkbookResult,
   SaveWorkbookResult,
   SelectionRange,
   SheetData,
@@ -93,6 +101,10 @@ export function App() {
   const [filterPopover, setFilterPopover] = useState<FilterPopoverState | null>(null);
   const [cfModalOpen, setCfModalOpen] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
+  const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState<boolean>(true);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
 
   const apiRef = useRef<SheetsBridgeApi | null>(null);
   const workbookRef = useRef<WorkbookData>(workbook);
@@ -139,6 +151,10 @@ export function App() {
         if (!active) return;
         applyTheme(config.theme);
         setTemplates(templateList);
+        setCheckUpdatesEnabled(config.check_updates ?? true);
+        if (!config.privacy_notice_seen) {
+          setPrivacyModalOpen(true);
+        }
         setFilePath(loaded.file_path);
         setFileName(loaded.file_name);
         setIsCsv(Boolean(loaded.is_csv));
@@ -149,6 +165,11 @@ export function App() {
         setIsDirty(false);
         if (!loaded.ok && loaded.error) {
           setError(loaded.error);
+        }
+        if (config.check_updates !== false && sheetsApi.check_for_updates) {
+          void sheetsApi.check_for_updates(false).then((upd) => {
+            if (active) setUpdateResult(upd);
+          });
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to initialize Deskforge Sheets.");
@@ -281,6 +302,25 @@ export function App() {
     }
   }, [api, saving, editing, commitEdit, applySaveResult]);
 
+  const applyLoadedWorkbook = useCallback((loaded: LoadWorkbookResult) => {
+    if (!loaded.ok) {
+      setError(loaded.error ?? "Could not open spreadsheet.");
+      return;
+    }
+    setError(null);
+    setStatusNotice(null);
+    setEditing(false);
+    setFilePath(loaded.file_path);
+    setFileName(loaded.file_name);
+    setIsCsv(Boolean(loaded.is_csv));
+    setWorkbook(recalculateWorkbook(loaded.workbook));
+    setUndoStack([]);
+    setRedoStack([]);
+    setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
+    setRecoveryDraft(loaded.recovery_draft ?? null);
+    setIsDirty(false);
+  }, []);
+
   const handleOpen = useCallback(async () => {
     if (!api) return;
     const chosen = await api.open_file_dialog([
@@ -288,10 +328,20 @@ export function App() {
       "Excel Workbooks (*.xlsx)",
       "CSV Files (*.csv)",
     ]);
-    if (chosen) {
-      await api.open_app("sheets", chosen);
+    if (!chosen) return;
+
+    if (filePath === null) {
+      if (isDirty && !window.confirm("Replace unsaved edits in this window with the selected file?")) {
+        await api.open_app("sheets", chosen);
+        return;
+      }
+      const loaded = await api.open_file_in_window(chosen);
+      applyLoadedWorkbook(loaded);
+      return;
     }
-  }, [api]);
+
+    await api.open_app("sheets", chosen);
+  }, [api, filePath, isDirty, applyLoadedWorkbook]);
 
   const handleExportPdf = useCallback(async () => {
     if (!api || exportingPdf) return;
@@ -586,15 +636,30 @@ export function App() {
           <span className="df-doc-name">
             {isDirty ? `*${fileName}` : fileName}
           </span>
-          <span className="df-doc-status">
-            {statusNotice
-              ? statusNotice
-              : isCsv
-                ? "CSV mode (values saved locally)"
-                : isDirty
-                  ? "Unsaved changes"
-                  : "Saved locally"}
-          </span>
+          <div className="df-titlebar-right">
+            <UpdateStatusControl
+              update={updateResult}
+              checking={checkingUpdates}
+              onCheckNow={() => {
+                if (!api?.check_for_updates || checkingUpdates) return;
+                setCheckingUpdates(true);
+                void api
+                  .check_for_updates(true)
+                  .then((res) => setUpdateResult(res))
+                  .finally(() => setCheckingUpdates(false));
+              }}
+              onOpenUrl={(url) => void api?.open_external_url?.(url)}
+            />
+            <span className="df-doc-status">
+              {statusNotice
+                ? statusNotice
+                : isCsv
+                  ? "CSV mode (values saved locally)"
+                  : isDirty
+                    ? "Unsaved changes"
+                    : "Saved locally"}
+            </span>
+          </div>
         </div>
 
         <SheetsToolbar
@@ -874,6 +939,20 @@ export function App() {
           commitWorkbook({ ...workbook, sheets: nextSheets });
         }}
         onClose={() => setCfModalOpen(false)}
+      />
+
+      <PrivacyNoticeModal
+        open={privacyModalOpen}
+        defaultCheckUpdates={checkUpdatesEnabled}
+        onConfirm={(allowUpdates) => {
+          setPrivacyModalOpen(false);
+          setCheckUpdatesEnabled(allowUpdates);
+          void api?.set_check_updates?.(allowUpdates);
+          void api?.acknowledge_privacy_notice?.();
+          if (allowUpdates && api?.check_for_updates) {
+            void api.check_for_updates(true).then((res) => setUpdateResult(res));
+          }
+        }}
       />
 
       <SheetTabs

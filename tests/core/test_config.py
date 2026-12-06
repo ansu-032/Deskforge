@@ -42,3 +42,18 @@ def test_set_theme_rejects_invalid_value(tmp_path: Path) -> None:
     store = ConfigStore(_make_paths(tmp_path))
     with pytest.raises(ValueError):
         store.set_theme("neon")  # type: ignore[arg-type]
+
+
+def test_privacy_notice_and_update_check_flags(tmp_path: Path) -> None:
+    store = ConfigStore(_make_paths(tmp_path))
+    cfg = store.load()
+    assert cfg.privacy_notice_seen is False
+    assert cfg.check_updates is True
+
+    cfg = store.acknowledge_privacy_notice()
+    assert cfg.privacy_notice_seen is True
+    assert store.load().privacy_notice_seen is True
+
+    cfg = store.set_check_updates(False)
+    assert cfg.check_updates is False
+    assert store.load().check_updates is False

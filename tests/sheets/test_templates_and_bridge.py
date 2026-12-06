@@ -40,3 +40,25 @@ def test_sheets_bridge_template_csv_and_recovery(tmp_path: Path, monkeypatch) ->
     reopened = SheetsBridge(initial_file=csv_file)
     assert reopened.load_workbook()["recovery_draft"] is not None
     assert reopened.discard_recovery_draft() is True
+
+
+def test_sheets_bridge_open_file_in_window_and_rollback(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from deskforge_sheets.xlsx_io import empty_workbook, write_xlsx
+
+    xlsx_path = tmp_path / "sales.xlsx"
+    wb = empty_workbook()
+    wb["sheets"][0]["cells"] = {"0,0": {"raw": "Total", "value": "Total"}}
+    write_xlsx(wb, xlsx_path)
+
+    bridge = SheetsBridge()
+    assert bridge.get_initial_context()["file_path"] is None
+
+    bad_res = bridge.open_file_in_window(str(tmp_path / "missing.xlsx"))
+    assert bad_res["ok"] is False
+    assert bridge.get_initial_context()["file_path"] is None
+
+    ok_res = bridge.open_file_in_window(str(xlsx_path))
+    assert ok_res["ok"] is True
+    assert ok_res["file_path"] == str(xlsx_path)
+    assert ok_res["workbook"]["sheets"][0]["cells"]["0,0"]["raw"] == "Total"

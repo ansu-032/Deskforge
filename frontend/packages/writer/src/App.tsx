@@ -10,7 +10,14 @@ import TaskList from "@tiptap/extension-task-list";
 import TextAlign from "@tiptap/extension-text-align";
 import TextStyle from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
-import { applyTheme, type StarterTemplate, waitForDesktopApi } from "@deskforge/core-ui";
+import {
+  applyTheme,
+  PrivacyNoticeModal,
+  type StarterTemplate,
+  type UpdateCheckResult,
+  UpdateStatusControl,
+  waitForDesktopApi,
+} from "@deskforge/core-ui";
 import { EditorContextMenu, type ContextMenuState } from "./components/EditorContextMenu";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { HeaderFooterModal } from "./components/HeaderFooterModal";
@@ -47,6 +54,7 @@ import {
 } from "./utils/pageGeometry";
 import type {
   HeaderFooterConfig,
+  LoadDocumentResult,
   PageSetup,
   RecoveryDraft,
   SaveDocumentResult,
@@ -89,6 +97,10 @@ export function App() {
   const [pageCount, setPageCount] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(null);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
+  const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState<boolean>(true);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
   const dirtyRef = useRef<boolean>(false);
@@ -186,6 +198,10 @@ export function App() {
 
         setTemplates(templateList);
         applyTheme(config.theme);
+        setCheckUpdatesEnabled(config.check_updates ?? true);
+        if (!config.privacy_notice_seen) {
+          setPrivacyModalOpen(true);
+        }
         setFilePath(loaded.file_path);
         setFileName(loaded.file_name);
         if (loaded.doc.pageSetup) {
@@ -208,6 +224,12 @@ export function App() {
 
         if (!loaded.ok && loaded.error) {
           setError(loaded.error);
+        }
+
+        if (config.check_updates !== false && writerApi.check_for_updates) {
+          void writerApi.check_for_updates(false).then((upd) => {
+            if (active) setUpdateResult(upd);
+          });
         }
       } catch (err) {
         suppressUpdateRef.current = false;
@@ -384,9 +406,35 @@ export function App() {
     }
   }, [api, editor]);
 
+  const applyLoadedResult = useCallback(
+    (loaded: LoadDocumentResult) => {
+      if (!editor) return;
+      if (!loaded.ok) {
+        setError(loaded.error ?? "Could not open document.");
+        return;
+      }
+      setError(null);
+      setStatusNotice(null);
+      setFilePath(loaded.file_path);
+      setFileName(loaded.file_name);
+      setPageSetup(loaded.doc.pageSetup ?? DEFAULT_PAGE_SETUP);
+      setHeaderFooter(loaded.doc.headerFooter ?? DEFAULT_HEADER_FOOTER);
+      setRecoveryDraft(loaded.recovery_draft ?? null);
+
+      suppressUpdateRef.current = true;
+      editor.commands.setContent(loaded.doc, false);
+      suppressUpdateRef.current = false;
+
+      dirtyRef.current = false;
+      setIsDirty(false);
+      setStats(countStats(editor.getText()));
+    },
+    [editor],
+  );
+
   const handleOpenExternalUrl = useCallback(
     (url: string) => {
-      void api?.open_external_url(url);
+      void api?.open_external_url?.(url);
     },
     [api],
   );
@@ -411,10 +459,20 @@ export function App() {
       "Word Documents (*.docx)",
       "Text & Markdown (*.txt;*.md)",
     ]);
-    if (chosen) {
-      await api.open_app("writer", chosen);
+    if (!chosen) return;
+
+    if (filePath === null) {
+      if (isDirty && !window.confirm("Replace unsaved edits in this window with the selected file?")) {
+        await api.open_app("writer", chosen);
+        return;
+      }
+      const loaded = await api.open_file_in_window(chosen);
+      applyLoadedResult(loaded);
+      return;
     }
-  }, [api]);
+
+    await api.open_app("writer", chosen);
+  }, [api, filePath, isDirty, applyLoadedResult]);
 
   const openFindBar = useCallback(
     (withReplace: boolean) => {
@@ -572,15 +630,30 @@ export function App() {
               {isDirty ? " *" : ""}
             </span>
           </div>
-          <span className="df-writer-save-state">
-            {saving
-              ? "Saving..."
-              : statusNotice
-                ? statusNotice
-                : isDirty
-                  ? "Unsaved changes"
-                  : "Saved locally"}
-          </span>
+          <div className="df-titlebar-right">
+            <UpdateStatusControl
+              update={updateResult}
+              checking={checkingUpdates}
+              onCheckNow={() => {
+                if (!api?.check_for_updates || checkingUpdates) return;
+                setCheckingUpdates(true);
+                void api
+                  .check_for_updates(true)
+                  .then((res) => setUpdateResult(res))
+                  .finally(() => setCheckingUpdates(false));
+              }}
+              onOpenUrl={handleOpenExternalUrl}
+            />
+            <span className="df-writer-save-state">
+              {saving
+                ? "Saving..."
+                : statusNotice
+                  ? statusNotice
+                  : isDirty
+                    ? "Unsaved changes"
+                    : "Saved locally"}
+            </span>
+          </div>
         </div>
 
         <Toolbar
@@ -799,6 +872,20 @@ export function App() {
         open={wordCountOpen}
         editor={editor}
         onClose={() => setWordCountOpen(false)}
+      />
+
+      <PrivacyNoticeModal
+        open={privacyModalOpen}
+        defaultCheckUpdates={checkUpdatesEnabled}
+        onConfirm={(allowUpdates) => {
+          setPrivacyModalOpen(false);
+          setCheckUpdatesEnabled(allowUpdates);
+          void api?.set_check_updates?.(allowUpdates);
+          void api?.acknowledge_privacy_notice?.();
+          if (allowUpdates && api?.check_for_updates) {
+            void api.check_for_updates(true).then((res) => setUpdateResult(res));
+          }
+        }}
       />
 
       <footer className="df-writer-statusbar">

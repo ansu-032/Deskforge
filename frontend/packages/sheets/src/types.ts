@@ -145,6 +145,7 @@ export interface ExportPdfResult {
 
 export interface SheetsBridgeApi extends PywebviewApi {
   load_workbook(): Promise<LoadWorkbookResult>;
+  open_file_in_window(file_path: string): Promise<LoadWorkbookResult>;
   list_templates?: () => Promise<StarterTemplate[]>;
   save_workbook(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;
   save_workbook_as(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;
