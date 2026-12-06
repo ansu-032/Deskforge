@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from deskforge_sheets.bridge import SheetsBridge
+from deskforge_sheets.templates import get_template_workbook, list_templates
+
+
+def test_sheets_templates_catalog_and_workbooks() -> None:
+    catalog = list_templates()
+    ids = [item["id"] for item in catalog]
+    assert ids == ["blank", "budget", "tracker"]
+
+    for tpl_id in ids:
+        wb = get_template_workbook(tpl_id)
+        assert isinstance(wb["sheets"], list)
+        assert len(wb["sheets"]) >= 1
+        assert wb["sheets"][0]["rowCount"] >= 100
+        assert wb["sheets"][0]["colCount"] >= 26
+
+
+def test_sheets_bridge_template_csv_and_recovery(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    tpl_bridge = SheetsBridge(template="budget")
+    loaded_tpl = tpl_bridge.load_workbook()
+    assert loaded_tpl["ok"] is True
+    assert loaded_tpl["recovery_draft"] is None
+    assert loaded_tpl["workbook"]["sheets"][0]["name"] == "Budget"
+
+    csv_file = tmp_path / "data.csv"
+    csv_file.write_text("Name,Score\nAlice,95\n", encoding="utf-8")
+    csv_bridge = SheetsBridge(initial_file=csv_file)
+    loaded_csv = csv_bridge.load_workbook()
+    assert loaded_csv["ok"] is True
+    assert loaded_csv["is_csv"] is True
+    assert loaded_csv["workbook"]["sheets"][0]["cells"]["1,0"]["raw"] == "Alice"
+
+    assert csv_bridge.save_recovery_draft(loaded_csv["workbook"]) is True
+    reopened = SheetsBridge(initial_file=csv_file)
+    assert reopened.load_workbook()["recovery_draft"] is not None
+    assert reopened.discard_recovery_draft() is True

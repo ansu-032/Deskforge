@@ -38,4 +38,16 @@ class HomeBridge(CoreBridge):
                 "name": "Formal Letter",
                 "description": "Sender header, date, salutation, and sign-off.",
             },
+            {
+                "id": "budget",
+                "app_id": "sheets",
+                "name": "Monthly Budget",
+                "description": "Income, categories, and live SUM totals.",
+            },
+            {
+                "id": "tracker",
+                "app_id": "sheets",
+                "name": "Expense Tracker",
+                "description": "Dated expense log formatted in currency.",
+            },
         ]

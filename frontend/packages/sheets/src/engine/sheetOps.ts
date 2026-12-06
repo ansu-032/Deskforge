@@ -1,0 +1,519 @@
+import type {
+  CellData,
+  CellStyle,
+  MergeRange,
+  SelectionRange,
+  SheetData,
+  WorkbookData,
+} from "../types";
+import {
+  cellKey,
+  normalizeSelection,
+  parseCellKey,
+  shiftFormulaReferences,
+} from "./address";
+import { coerceNumeric, isFormulaError } from "./format";
+import { recalculateWorkbook } from "./formula";
+
+function updateActiveSheet(
+  wb: WorkbookData,
+  sheetIdx: number,
+  updater: (sheet: SheetData) => SheetData,
+  recalc = true,
+): WorkbookData {
+  const nextSheets = wb.sheets.map((s, idx) => (idx === sheetIdx ? updater(s) : s));
+  const next = { ...wb, sheets: nextSheets };
+  return recalc ? recalculateWorkbook(next) : next;
+}
+
+function cleanStyle(style: CellStyle): CellStyle | undefined {
+  const cleaned: CellStyle = {};
+  if (style.bold) cleaned.bold = true;
+  if (style.italic) cleaned.italic = true;
+  if (style.underline) cleaned.underline = true;
+  if (style.fontSize && style.fontSize !== 11) cleaned.fontSize = style.fontSize;
+  if (style.color) cleaned.color = style.color;
+  if (style.backgroundColor) cleaned.backgroundColor = style.backgroundColor;
+  if (style.textAlign) cleaned.textAlign = style.textAlign;
+  if (style.wrapText) cleaned.wrapText = true;
+  if (style.numberFormat && style.numberFormat !== "auto") cleaned.numberFormat = style.numberFormat;
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+export function setCellRaw(
+  wb: WorkbookData,
+  sheetIdx: number,
+  row: number,
+  col: number,
+  raw: string,
+): WorkbookData {
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const key = cellKey(row, col);
+    const existing = sheet.cells[key];
+    const nextCells = { ...sheet.cells };
+    if (raw === "" && !existing?.style) {
+      delete nextCells[key];
+    } else {
+      nextCells[key] = {
+        raw,
+        value: raw,
+        ...(existing?.style ? { style: existing.style } : {}),
+      };
+    }
+    return {
+      ...sheet,
+      rowCount: Math.max(sheet.rowCount, row + 1),
+      colCount: Math.max(sheet.colCount, col + 1),
+      cells: nextCells,
+    };
+  });
+}
+
+export function setCellsBatch(
+  wb: WorkbookData,
+  sheetIdx: number,
+  updates: Array<{ row: number; col: number; raw: string }>,
+): WorkbookData {
+  if (updates.length === 0) return wb;
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells = { ...sheet.cells };
+    let maxRow = sheet.rowCount;
+    let maxCol = sheet.colCount;
+    for (const item of updates) {
+      maxRow = Math.max(maxRow, item.row + 1);
+      maxCol = Math.max(maxCol, item.col + 1);
+      const key = cellKey(item.row, item.col);
+      const existing = nextCells[key];
+      if (item.raw === "" && !existing?.style) {
+        delete nextCells[key];
+      } else {
+        nextCells[key] = {
+          raw: item.raw,
+          value: item.raw,
+          ...(existing?.style ? { style: existing.style } : {}),
+        };
+      }
+    }
+    return {
+      ...sheet,
+      rowCount: maxRow,
+      colCount: maxCol,
+      cells: nextCells,
+    };
+  });
+}
+
+export function clearSelectionValues(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells = { ...sheet.cells };
+    for (let r = minRow; r <= maxRow; r += 1) {
+      for (let c = minCol; c <= maxCol; c += 1) {
+        const key = cellKey(r, c);
+        const existing = nextCells[key];
+        if (!existing) continue;
+        if (existing.style) {
+          nextCells[key] = { raw: "", value: "", style: existing.style };
+        } else {
+          delete nextCells[key];
+        }
+      }
+    }
+    return { ...sheet, cells: nextCells };
+  });
+}
+
+export function applyStyleToSelection(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+  patch: Partial<CellStyle>,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells = { ...sheet.cells };
+    for (let r = minRow; r <= maxRow; r += 1) {
+      for (let c = minCol; c <= maxCol; c += 1) {
+        const key = cellKey(r, c);
+        const existing: CellData = nextCells[key] ?? { raw: "", value: "" };
+        const mergedStyle = cleanStyle({ ...(existing.style ?? {}), ...patch });
+        if (existing.raw === "" && !mergedStyle) {
+          delete nextCells[key];
+        } else {
+          nextCells[key] = {
+            ...existing,
+            ...(mergedStyle ? { style: mergedStyle } : { style: undefined }),
+          };
+        }
+      }
+    }
+    return { ...sheet, cells: nextCells };
+  });
+}
+
+export function mergeSelection(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  if (minRow === maxRow && minCol === maxCol) return wb;
+  return updateActiveSheet(
+    wb,
+    sheetIdx,
+    (sheet) => {
+      const overlaps = (m: MergeRange) =>
+        !(m.endRow < minRow || m.startRow > maxRow || m.endCol < minCol || m.startCol > maxCol);
+      const nextMerges = sheet.merges.filter((m) => !overlaps(m));
+      nextMerges.push({ startRow: minRow, startCol: minCol, endRow: maxRow, endCol: maxCol });
+      return { ...sheet, merges: nextMerges };
+    },
+    false,
+  );
+}
+
+export function unmergeSelection(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  return updateActiveSheet(
+    wb,
+    sheetIdx,
+    (sheet) => {
+      const overlaps = (m: MergeRange) =>
+        !(m.endRow < minRow || m.startRow > maxRow || m.endCol < minCol || m.startCol > maxCol);
+      return {
+        ...sheet,
+        merges: sheet.merges.filter((m) => !overlaps(m)),
+      };
+    },
+    false,
+  );
+}
+
+export function insertRowAt(wb: WorkbookData, sheetIdx: number, atRow: number): WorkbookData {
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells: typeof sheet.cells = {};
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      const coord = parseCellKey(key);
+      if (!coord) continue;
+      const targetRow = coord.row >= atRow ? coord.row + 1 : coord.row;
+      nextCells[cellKey(targetRow, coord.col)] = cell;
+    }
+    const nextHeights: Record<string, number> = {};
+    for (const [rKey, h] of Object.entries(sheet.rowHeights)) {
+      const r = Number.parseInt(rKey, 10);
+      if (Number.isNaN(r)) continue;
+      nextHeights[String(r >= atRow ? r + 1 : r)] = h;
+    }
+    const nextMerges = sheet.merges.map((m) => ({
+      ...m,
+      startRow: m.startRow >= atRow ? m.startRow + 1 : m.startRow,
+      endRow: m.endRow >= atRow ? m.endRow + 1 : m.endRow,
+    }));
+    return {
+      ...sheet,
+      rowCount: sheet.rowCount + 1,
+      rowHeights: nextHeights,
+      merges: nextMerges,
+      cells: nextCells,
+    };
+  });
+}
+
+export function deleteRowAt(wb: WorkbookData, sheetIdx: number, atRow: number): WorkbookData {
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells: typeof sheet.cells = {};
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      const coord = parseCellKey(key);
+      if (!coord || coord.row === atRow) continue;
+      const targetRow = coord.row > atRow ? coord.row - 1 : coord.row;
+      nextCells[cellKey(targetRow, coord.col)] = cell;
+    }
+    const nextHeights: Record<string, number> = {};
+    for (const [rKey, h] of Object.entries(sheet.rowHeights)) {
+      const r = Number.parseInt(rKey, 10);
+      if (Number.isNaN(r) || r === atRow) continue;
+      nextHeights[String(r > atRow ? r - 1 : r)] = h;
+    }
+    const nextMerges = sheet.merges
+      .map((m) => {
+        if (m.startRow === atRow && m.endRow === atRow) return null;
+        return {
+          ...m,
+          startRow: m.startRow > atRow ? m.startRow - 1 : m.startRow,
+          endRow: m.endRow >= atRow ? m.endRow - 1 : m.endRow,
+        };
+      })
+      .filter((m): m is MergeRange => Boolean(m && (m.endRow > m.startRow || m.endCol > m.startCol)));
+    return {
+      ...sheet,
+      rowCount: Math.max(20, sheet.rowCount - 1),
+      rowHeights: nextHeights,
+      merges: nextMerges,
+      cells: nextCells,
+    };
+  });
+}
+
+export function insertColAt(wb: WorkbookData, sheetIdx: number, atCol: number): WorkbookData {
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells: typeof sheet.cells = {};
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      const coord = parseCellKey(key);
+      if (!coord) continue;
+      const targetCol = coord.col >= atCol ? coord.col + 1 : coord.col;
+      nextCells[cellKey(coord.row, targetCol)] = cell;
+    }
+    const nextWidths: Record<string, number> = {};
+    for (const [cKey, w] of Object.entries(sheet.colWidths)) {
+      const c = Number.parseInt(cKey, 10);
+      if (Number.isNaN(c)) continue;
+      nextWidths[String(c >= atCol ? c + 1 : c)] = w;
+    }
+    const nextMerges = sheet.merges.map((m) => ({
+      ...m,
+      startCol: m.startCol >= atCol ? m.startCol + 1 : m.startCol,
+      endCol: m.endCol >= atCol ? m.endCol + 1 : m.endCol,
+    }));
+    return {
+      ...sheet,
+      colCount: sheet.colCount + 1,
+      colWidths: nextWidths,
+      merges: nextMerges,
+      cells: nextCells,
+    };
+  });
+}
+
+export function deleteColAt(wb: WorkbookData, sheetIdx: number, atCol: number): WorkbookData {
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells: typeof sheet.cells = {};
+    for (const [key, cell] of Object.entries(sheet.cells)) {
+      const coord = parseCellKey(key);
+      if (!coord || coord.col === atCol) continue;
+      const targetCol = coord.col > atCol ? coord.col - 1 : coord.col;
+      nextCells[cellKey(coord.row, targetCol)] = cell;
+    }
+    const nextWidths: Record<string, number> = {};
+    for (const [cKey, w] of Object.entries(sheet.colWidths)) {
+      const c = Number.parseInt(cKey, 10);
+      if (Number.isNaN(c) || c === atCol) continue;
+      nextWidths[String(c > atCol ? c - 1 : c)] = w;
+    }
+    const nextMerges = sheet.merges
+      .map((m) => {
+        if (m.startCol === atCol && m.endCol === atCol) return null;
+        return {
+          ...m,
+          startCol: m.startCol > atCol ? m.startCol - 1 : m.startCol,
+          endCol: m.endCol >= atCol ? m.endCol - 1 : m.endCol,
+        };
+      })
+      .filter((m): m is MergeRange => Boolean(m && (m.endRow > m.startRow || m.endCol > m.startCol)));
+    return {
+      ...sheet,
+      colCount: Math.max(8, sheet.colCount - 1),
+      colWidths: nextWidths,
+      merges: nextMerges,
+      cells: nextCells,
+    };
+  });
+}
+
+export function sortSelectionByColumn(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sel: SelectionRange,
+  ascending: boolean,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  const sortCol = sel.anchor.col;
+  if (maxRow <= minRow) return wb;
+
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const rowIndices: number[] = [];
+    for (let r = minRow; r <= maxRow; r += 1) {
+      rowIndices.push(r);
+    }
+
+    const rowSnapshots = rowIndices.map((r) => {
+      const cells: Record<number, CellData | undefined> = {};
+      for (let c = minCol; c <= maxCol; c += 1) {
+        cells[c] = sheet.cells[cellKey(r, c)];
+      }
+      const sortCell = cells[sortCol];
+      return { origRow: r, cells, keyVal: sortCell?.value ?? sortCell?.raw ?? "" };
+    });
+
+    rowSnapshots.sort((a, b) => {
+      const aEmpty = a.keyVal === "";
+      const bEmpty = b.keyVal === "";
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1; // keep empty rows at bottom
+      if (bEmpty) return -1;
+      const na = coerceNumeric(a.keyVal);
+      const nb = coerceNumeric(b.keyVal);
+      let cmp = 0;
+      if (na !== null && nb !== null) {
+        cmp = na - nb;
+      } else {
+        cmp = String(a.keyVal).localeCompare(String(b.keyVal), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      }
+      return ascending ? cmp : -cmp;
+    });
+
+    const nextCells = { ...sheet.cells };
+    rowSnapshots.forEach((snap, idx) => {
+      const targetRow = minRow + idx;
+      for (let c = minCol; c <= maxCol; c += 1) {
+        const key = cellKey(targetRow, c);
+        const cell = snap.cells[c];
+        if (cell) {
+          nextCells[key] = cell;
+        } else {
+          delete nextCells[key];
+        }
+      }
+    });
+
+    return { ...sheet, cells: nextCells };
+  });
+}
+
+export function autoFillCells(
+  wb: WorkbookData,
+  sheetIdx: number,
+  sourceSel: SelectionRange,
+  targetEndRow: number,
+  targetEndCol: number,
+): WorkbookData {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sourceSel);
+  const fillDown = targetEndRow > maxRow;
+  const fillRight = targetEndCol > maxCol;
+  if (!fillDown && !fillRight) return wb;
+
+  return updateActiveSheet(wb, sheetIdx, (sheet) => {
+    const nextCells = { ...sheet.cells };
+    let nextRowCount = sheet.rowCount;
+    let nextColCount = sheet.colCount;
+
+    if (fillDown) {
+      nextRowCount = Math.max(nextRowCount, targetEndRow + 1);
+      const srcHeight = maxRow - minRow + 1;
+      for (let c = minCol; c <= maxCol; c += 1) {
+        const srcNums: number[] = [];
+        let allNums = true;
+        for (let r = minRow; r <= maxRow; r += 1) {
+          const srcCell = sheet.cells[cellKey(r, c)];
+          const raw = srcCell?.raw ?? "";
+          if (!srcCell || raw.startsWith("=")) {
+            allNums = false;
+            break;
+          }
+          const n = coerceNumeric(raw);
+          if (n === null) {
+            allNums = false;
+            break;
+          }
+          srcNums.push(n);
+        }
+        const step =
+          allNums && srcNums.length >= 2
+            ? srcNums[srcNums.length - 1] - srcNums[srcNums.length - 2]
+            : 1;
+
+        for (let r = maxRow + 1; r <= targetEndRow; r += 1) {
+          const offset = r - minRow;
+          const srcR = minRow + (offset % srcHeight);
+          const srcCell = sheet.cells[cellKey(srcR, c)];
+          const key = cellKey(r, c);
+          if (!srcCell) continue;
+
+          let nextRaw = srcCell.raw;
+          if (srcCell.raw.startsWith("=")) {
+            nextRaw = shiftFormulaReferences(srcCell.raw, r - srcR, 0);
+          } else if (allNums && srcNums.length >= 2) {
+            nextRaw = String(srcNums[0] + step * offset);
+          }
+          nextCells[key] = {
+            raw: nextRaw,
+            value: nextRaw,
+            ...(srcCell.style ? { style: srcCell.style } : {}),
+          };
+        }
+      }
+    } else if (fillRight) {
+      nextColCount = Math.max(nextColCount, targetEndCol + 1);
+      const srcWidth = maxCol - minCol + 1;
+      for (let r = minRow; r <= maxRow; r += 1) {
+        for (let c = maxCol + 1; c <= targetEndCol; c += 1) {
+          const offset = c - minCol;
+          const srcC = minCol + (offset % srcWidth);
+          const srcCell = sheet.cells[cellKey(r, srcC)];
+          const key = cellKey(r, c);
+          if (!srcCell) continue;
+          const nextRaw = srcCell.raw.startsWith("=")
+            ? shiftFormulaReferences(srcCell.raw, 0, c - srcC)
+            : srcCell.raw;
+          nextCells[key] = {
+            raw: nextRaw,
+            value: nextRaw,
+            ...(srcCell.style ? { style: srcCell.style } : {}),
+          };
+        }
+      }
+    }
+
+    return {
+      ...sheet,
+      rowCount: nextRowCount,
+      colCount: nextColCount,
+      cells: nextCells,
+    };
+  });
+}
+
+export function computeSelectionStats(
+  sheet: SheetData,
+  sel: SelectionRange,
+): { count: number; numericCount: number; sum: number; avg: number } {
+  const { minRow, maxRow, minCol, maxCol } = normalizeSelection(sel);
+  // Cap scan if user selects giant region
+  const rowCap = Math.min(maxRow, minRow + 500);
+  const colCap = Math.min(maxCol, minCol + 100);
+  let count = 0;
+  let numericCount = 0;
+  let sum = 0;
+
+  for (let r = minRow; r <= rowCap; r += 1) {
+    for (let c = minCol; c <= colCap; c += 1) {
+      const cell = sheet.cells[cellKey(r, c)];
+      if (!cell || (cell.raw === "" && cell.value === "")) continue;
+      count += 1;
+      if (!isFormulaError(cell.value)) {
+        const num = coerceNumeric(cell.value);
+        if (num !== null) {
+          numericCount += 1;
+          sum += num;
+        }
+      }
+    }
+  }
+
+  return {
+    count,
+    numericCount,
+    sum,
+    avg: numericCount > 0 ? sum / numericCount : 0,
+  };
+}
