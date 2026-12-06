@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +45,9 @@ class AppConfig:
     theme: ThemeMode = "system"
     recent_limit: int = 20
     autosave_interval_seconds: int = 30
+    privacy_notice_seen: bool = False
+    privacy_notice_seen_apps: list[str] = field(default_factory=list)
+    check_updates: bool = True
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -62,10 +65,25 @@ class AppConfig:
             autosave_raw if isinstance(autosave_raw, int) and 5 <= autosave_raw <= 600 else 30
         )
 
+        privacy_seen = bool(raw.get("privacy_notice_seen", False))
+        raw_apps = raw.get("privacy_notice_seen_apps")
+        if isinstance(raw_apps, list):
+            seen_apps = [str(item) for item in raw_apps if isinstance(item, str) and item.strip()]
+        elif privacy_seen:
+            # Preserve Writer acknowledgment from earlier single-flag configs without skipping Sheets
+            seen_apps = ["writer"]
+        else:
+            seen_apps = []
+
+        check_updates = bool(raw.get("check_updates", True))
+
         return cls(
             theme=theme,
             recent_limit=recent_limit,
             autosave_interval_seconds=autosave_interval,
+            privacy_notice_seen=privacy_seen,
+            privacy_notice_seen_apps=seen_apps,
+            check_updates=check_updates,
         )
 
 
@@ -103,5 +121,21 @@ class ConfigStore:
             raise ValueError(f"Unsupported theme: {theme!r}")
         config = self.load()
         config.theme = theme
+        self.save(config)
+        return config
+
+    def acknowledge_privacy_notice(self, app_id: str | None = None) -> AppConfig:
+        """Record that the user acknowledged the first-run local-only privacy notice."""
+        config = self.load()
+        config.privacy_notice_seen = True
+        if app_id and app_id not in config.privacy_notice_seen_apps:
+            config.privacy_notice_seen_apps.append(app_id)
+        self.save(config)
+        return config
+
+    def set_check_updates(self, enabled: bool) -> AppConfig:
+        """Enable or disable periodic public release update checks."""
+        config = self.load()
+        config.check_updates = bool(enabled)
         self.save(config)
         return config

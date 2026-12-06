@@ -160,18 +160,20 @@ export function App() {
           <section className="df-templates-section" aria-label="Start from Template">
             <div className="df-main-header">
               <h2 className="df-main-title">Start from Template</h2>
-              <span className="df-badge">Writer starters</span>
+              <span className="df-badge">Writer & Sheets</span>
             </div>
             <div className="df-templates-grid">
               {templates.map((tpl) => (
                 <button
-                  key={tpl.id}
+                  key={`${tpl.app_id || "writer"}-${tpl.id}`}
                   type="button"
                   className="df-template-card"
                   disabled={!api}
                   onClick={() => void handleLaunchApp(tpl.app_id || "writer", undefined, tpl.id)}
                 >
-                  <span className="df-template-name">{tpl.name}</span>
+                  <span className="df-template-name">
+                    {tpl.name} · <span className="df-badge">{tpl.app_id === "sheets" ? "Sheets" : "Writer"}</span>
+                  </span>
                   <span className="df-template-desc">{tpl.description}</span>
                 </button>
               ))}

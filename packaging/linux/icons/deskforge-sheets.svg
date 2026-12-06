@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <!-- Full Deskforge logo -->
+  <rect x="4" y="4" width="50" height="50" rx="11" fill="#1D5BD6" />
+  <rect x="13" y="13" width="13" height="13" rx="3" fill="#FFFFFF" />
+  <rect x="30" y="13" width="13" height="13" rx="3" fill="#DDE8FF" />
+  <rect x="13" y="30" width="13" height="13" rx="3" fill="#DDE8FF" />
+  <rect x="30" y="30" width="13" height="13" rx="3" fill="#FFFFFF" />
+  <!-- Bottom-right Sheets badge -->
+  <rect x="33" y="33" width="27" height="27" rx="7" fill="#15803D" stroke="#FFFFFF" stroke-width="2.2" />
+  <rect x="39" y="39" width="15" height="15" rx="2" fill="#FFFFFF" fill-opacity="0.18" stroke="#FFFFFF" stroke-width="1.8" />
+  <path d="M39 45h15M39 50h15M45 39v15" stroke="#FFFFFF" stroke-width="1.8" />
+</svg>

@@ -20,7 +20,8 @@ def test_discover_apps_reports_all_known_modules() -> None:
     assert set(statuses) == {"writer", "sheets", "slides"}
     assert statuses["writer"].installed is True
     assert statuses["writer"].ready is True
-    assert statuses["sheets"].installed is False
+    assert statuses["sheets"].installed is True
+    assert statuses["sheets"].ready is True
     assert statuses["slides"].installed is False
 
 

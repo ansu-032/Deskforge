@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskforge-sheets"
-version = "0.1.0"
+version = "1.0.0"
 description = "Offline spreadsheet application for Deskforge (.xlsx and .csv)"
 requires-python = ">=3.11"
 dependencies = [
   "deskforge-core>=0.1.0",
   "openpyxl>=3.1",
 ]
+
+[project.scripts]
+deskforge-sheets = "deskforge_sheets.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

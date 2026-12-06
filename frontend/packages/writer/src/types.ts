@@ -68,6 +68,7 @@ export interface PickImageResult {
 
 export interface WriterBridgeApi extends PywebviewApi {
   load_document(): Promise<LoadDocumentResult>;
+  open_file_in_window(file_path: string): Promise<LoadDocumentResult>;
   list_templates?: () => Promise<StarterTemplate[]>;
   save_document(doc_json: JSONContent): Promise<SaveDocumentResult>;
   save_document_as(doc_json: JSONContent): Promise<SaveDocumentResult>;

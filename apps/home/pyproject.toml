@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskforge-home"
-version = "0.1.0"
+version = "1.0.0"
 description = "Central launcher and local workspace hub for Deskforge"
 requires-python = ">=3.11"
 dependencies = [

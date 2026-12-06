@@ -62,3 +62,26 @@ def test_writer_bridge_loads_template_and_converts_txt_safely(
     assert loaded_txt["file_path"] is None
     assert loaded_txt["file_name"] == "draft_note.docx"
     assert loaded_txt["doc"]["content"][0]["content"][0]["text"] == "Hello plain text"
+
+
+def test_writer_bridge_open_file_in_window_and_rollback(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from deskforge_writer.docx_io import write_docx
+
+    doc_path = tmp_path / "existing.docx"
+    write_docx(
+        {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "In window"}]}]},
+        doc_path,
+    )
+
+    bridge = WriterBridge()
+    assert bridge.get_initial_context()["file_path"] is None
+
+    bad_res = bridge.open_file_in_window(str(tmp_path / "missing.docx"))
+    assert bad_res["ok"] is False
+    assert bridge.get_initial_context()["file_path"] is None
+
+    ok_res = bridge.open_file_in_window(str(doc_path))
+    assert ok_res["ok"] is True
+    assert ok_res["file_path"] == str(doc_path)
+    assert ok_res["doc"]["content"][0]["content"][0]["text"] == "In window"

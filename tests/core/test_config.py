@@ -42,3 +42,27 @@ def test_set_theme_rejects_invalid_value(tmp_path: Path) -> None:
     store = ConfigStore(_make_paths(tmp_path))
     with pytest.raises(ValueError):
         store.set_theme("neon")  # type: ignore[arg-type]
+
+
+def test_privacy_notice_and_update_check_flags(tmp_path: Path) -> None:
+    store = ConfigStore(_make_paths(tmp_path))
+    cfg = store.load()
+    assert cfg.privacy_notice_seen is False
+    assert cfg.check_updates is True
+
+    cfg = store.acknowledge_privacy_notice("writer")
+    assert cfg.privacy_notice_seen is True
+    assert "writer" in cfg.privacy_notice_seen_apps
+    assert "sheets" not in cfg.privacy_notice_seen_apps
+
+    cfg = store.acknowledge_privacy_notice("sheets")
+    assert cfg.privacy_notice_seen_apps == ["writer", "sheets"]
+    assert store.load().privacy_notice_seen_apps == ["writer", "sheets"]
+
+    # Legacy single-flag migration should mark writer seen without skipping sheets
+    migrated = AppConfig.from_dict({"privacy_notice_seen": True})
+    assert migrated.privacy_notice_seen_apps == ["writer"]
+
+    cfg = store.set_check_updates(False)
+    assert cfg.check_updates is False
+    assert store.load().check_updates is False

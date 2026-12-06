@@ -4,6 +4,20 @@ export interface AppConfig {
   theme: ThemeMode;
   recent_limit: number;
   autosave_interval_seconds: number;
+  privacy_notice_seen?: boolean;
+  check_updates?: boolean;
+}
+
+export interface UpdateCheckResult {
+  ok: boolean;
+  status: "update_available" | "up_to_date" | "offline" | "disabled";
+  update_available: boolean;
+  current_version: string;
+  latest_version?: string;
+  release_name?: string;
+  release_notes?: string;
+  release_url?: string;
+  error?: string;
 }
 
 export interface AppStatus {
