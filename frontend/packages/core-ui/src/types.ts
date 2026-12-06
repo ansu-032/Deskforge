@@ -36,3 +36,10 @@ export interface WriterContext {
   file_path: string | null;
   file_name: string;
 }
+
+export interface StarterTemplate {
+  id: string;
+  app_id?: string;
+  name: string;
+  description: string;
+}

@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
-import type { PywebviewApi } from "@deskforge/core-ui";
+import type { PywebviewApi, StarterTemplate } from "@deskforge/core-ui";
 
 export type PaperSize = "A4" | "Letter" | "Legal";
 export type PageOrientation = "portrait" | "landscape";
@@ -68,6 +68,7 @@ export interface PickImageResult {
 
 export interface WriterBridgeApi extends PywebviewApi {
   load_document(): Promise<LoadDocumentResult>;
+  list_templates?: () => Promise<StarterTemplate[]>;
   save_document(doc_json: JSONContent): Promise<SaveDocumentResult>;
   save_document_as(doc_json: JSONContent): Promise<SaveDocumentResult>;
   export_pdf(page_setup?: PageSetup): Promise<ExportPdfResult>;

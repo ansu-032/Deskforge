@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from deskforge_core.window import CoreBridge
-from deskforge_writer.docx_io import empty_document, read_docx, write_docx
+from deskforge_writer.docx_io import empty_document, read_docx, read_plain_text_doc, write_docx
 from deskforge_writer.pdf_export import export_webview_to_pdf
 from deskforge_writer.recovery import RecoveryStore
+from deskforge_writer.templates import get_template_doc, list_templates
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +28,12 @@ def _ensure_extension(path: Path, ext: str) -> Path:
 class WriterBridge(CoreBridge):
     """Bridge methods exposed to a Deskforge Writer window."""
 
-    def __init__(self, initial_file: Path | None = None) -> None:
+    def __init__(self, initial_file: Path | None = None, template: str | None = None) -> None:
         super().__init__(app_id="writer")
         self._current_file: Path | None = initial_file
+        self._initial_template: str | None = template
+        self._source_dir: Path | None = None
+        self._suggested_name: str | None = None
         self._is_dirty = False
         self._recovery = RecoveryStore(self._paths.recovery_dir)
         self._recovery_key = (
@@ -71,9 +75,21 @@ class WriterBridge(CoreBridge):
             "file_name": self._current_file.name if self._current_file else "Untitled.docx",
         }
 
+    def list_templates(self) -> list[dict[str, str]]:
+        """Return metadata for built-in starter templates."""
+        return list_templates()
+
     def load_document(self) -> dict[str, Any]:
-        """Load the initial .docx file or an empty document, including any recovery draft."""
+        """Load the initial document (.docx, .txt, .md), template, or empty doc."""
         if self._current_file is None:
+            if self._initial_template:
+                return {
+                    "ok": True,
+                    "file_path": None,
+                    "file_name": self._suggested_name or "Untitled.docx",
+                    "doc": get_template_doc(self._initial_template),
+                    "recovery_draft": None,
+                }
             orphan = self._recovery.find_orphaned_untitled_draft(self._recovery_key)
             return {
                 "ok": True,
@@ -93,7 +109,26 @@ class WriterBridge(CoreBridge):
                 "recovery_draft": None,
             }
 
+        suffix = self._current_file.suffix.lower()
         try:
+            if suffix in (".txt", ".md"):
+                source_path = self._current_file
+                doc_json = read_plain_text_doc(source_path)
+                self._recent_store.record_open(source_path, app_id="writer")
+                self._source_dir = source_path.parent
+                self._suggested_name = f"{source_path.stem}.docx"
+                self._current_file = None
+                self._recovery_key = self._recovery.new_untitled_key()
+                self._is_dirty = False
+                self._sync_window_title()
+                return {
+                    "ok": True,
+                    "file_path": None,
+                    "file_name": self._suggested_name,
+                    "doc": doc_json,
+                    "recovery_draft": None,
+                }
+
             doc_json = read_docx(self._current_file)
             self._recent_store.record_open(self._current_file, app_id="writer")
             self._is_dirty = False
@@ -107,12 +142,12 @@ class WriterBridge(CoreBridge):
                 "recovery_draft": draft,
             }
         except Exception as exc:
-            logger.exception("Failed to read .docx at %s", self._current_file)
+            logger.exception("Failed to read document at %s", self._current_file)
             return {
                 "ok": False,
                 "error": f"Could not open document: {exc}",
-                "file_path": str(self._current_file),
-                "file_name": self._current_file.name,
+                "file_path": str(self._current_file) if self._current_file else None,
+                "file_name": self._current_file.name if self._current_file else "Untitled.docx",
                 "doc": empty_document(),
                 "recovery_draft": None,
             }
@@ -150,8 +185,15 @@ class WriterBridge(CoreBridge):
 
     def save_document_as(self, doc_json: dict[str, Any]) -> dict[str, Any]:
         """Prompt for a target .docx path and save atomically."""
-        default_name = self._current_file.name if self._current_file else "Untitled.docx"
-        target_dir = self._paths.default_save_directory(self._current_file)
+        default_name = (
+            self._current_file.name
+            if self._current_file
+            else (self._suggested_name or "Untitled.docx")
+        )
+        hint_path = self._current_file or (
+            self._source_dir / default_name if self._source_dir else None
+        )
+        target_dir = self._paths.default_save_directory(hint_path)
         chosen = self.save_file_dialog(
             default_filename=default_name,
             file_types=["Word Documents (*.docx)"],

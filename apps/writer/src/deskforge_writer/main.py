@@ -12,7 +12,8 @@ from deskforge_writer.bridge import WriterBridge
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="deskforge-writer", description="Deskforge Writer")
-    parser.add_argument("file", nargs="?", help="Optional path to a .docx file to open")
+    parser.add_argument("file", nargs="?", help="Optional path to a document file to open")
+    parser.add_argument("--template", default=None, help="Optional starter template ID")
     return parser.parse_args(argv)
 
 
@@ -22,7 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     initial_file = Path(args.file).expanduser().resolve() if args.file else None
 
     title_prefix = initial_file.name if initial_file else "Untitled.docx"
-    bridge = WriterBridge(initial_file=initial_file)
+    bridge = WriterBridge(initial_file=initial_file, template=args.template)
     run_window(
         app_id="writer",
         title=f"{title_prefix} — Deskforge Writer",

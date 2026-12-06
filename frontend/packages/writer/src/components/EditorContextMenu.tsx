@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Editor } from "@tiptap/react";
+import { CELL_SHADING_SWATCHES } from "./TableBar";
 
 export interface ContextMenuState {
   x: number;
@@ -55,10 +56,13 @@ export function EditorContextMenu({
   const hasSelection = to > from;
   const selectedText = hasSelection ? editor.state.doc.textBetween(from, to, "\n") : "";
 
-  const menuWidth = 196;
-  const approxHeight = menu.inTable ? 340 : 156;
+  const menuWidth = 204;
+  const approxHeight = menu.inTable ? 430 : 156;
   const left = Math.max(8, Math.min(menu.x, window.innerWidth - menuWidth - 8));
   const top = Math.max(8, Math.min(menu.y, window.innerHeight - approxHeight - 8));
+
+  const canMerge = menu.inTable ? editor.can().mergeCells() : false;
+  const canSplit = menu.inTable ? editor.can().splitCell() : false;
 
   async function handleCopy() {
     if (!hasSelection) return;
@@ -185,6 +189,47 @@ export function EditorContextMenu({
           >
             <span>Add Column Right</span>
           </button>
+
+          <div className="df-context-divider" />
+          <button
+            type="button"
+            role="menuitem"
+            className="df-context-item"
+            disabled={!canMerge}
+            onClick={() => runAction(() => editor.chain().focus().mergeCells().run())}
+          >
+            <span>Merge Cells</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="df-context-item"
+            disabled={!canSplit}
+            onClick={() => runAction(() => editor.chain().focus().splitCell().run())}
+          >
+            <span>Split Cell</span>
+          </button>
+          <div className="df-context-swatch-row" aria-label="Cell Fill">
+            <span className="df-context-swatch-label">Fill</span>
+            <div className="df-context-swatches">
+              {CELL_SHADING_SWATCHES.map((swatch) => (
+                <button
+                  key={swatch.label}
+                  type="button"
+                  title={swatch.label}
+                  className="df-swatch-btn df-swatch-btn-sm"
+                  style={{ backgroundColor: swatch.value ?? "var(--df-page-surface)" }}
+                  onClick={() =>
+                    runAction(() =>
+                      editor.chain().focus().setCellAttribute("backgroundColor", swatch.value).run(),
+                    )
+                  }
+                >
+                  {swatch.value === null ? "×" : ""}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="df-context-divider" />
           <button

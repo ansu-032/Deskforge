@@ -241,3 +241,21 @@ export function SpellcheckIcon() {
     </BaseIcon>
   );
 }
+
+export function HorizontalRuleIcon() {
+  return (
+    <BaseIcon>
+      <path d="M2.5 8h11" strokeWidth="1.8" />
+      <path d="M4.5 4.5h7" opacity="0.4" />
+      <path d="M4.5 11.5h7" opacity="0.4" />
+    </BaseIcon>
+  );
+}
+
+export function AutoCorrectIcon() {
+  return (
+    <BaseIcon>
+      <path d="M9 2 4.5 8.5H8l-1 5.5 4.5-6.5H8z" />
+    </BaseIcon>
+  );
+}

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from docx.oxml.ns import qn
 from docx.oxml.table import CT_Tbl
 from docx.oxml.text.paragraph import CT_P
 from docx.shared import Inches, Length, Pt, RGBColor
-from docx.table import Table
+from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
@@ -468,6 +469,62 @@ def _format_indent_pt(pt_val: float) -> float | int:
     return rounded
 
 
+MAX_DOCX_BYTES = 25 * 1024 * 1024
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+
+
+def _format_spacing_pt(pt_val: float) -> str:
+    rounded = round(pt_val, 1)
+    if rounded <= 0.1:
+        return "0pt"
+    return f"{int(rounded)}pt" if float(rounded).is_integer() else f"{rounded}pt"
+
+
+def _parse_spacing_pt(raw: object) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        return val if 0.0 <= val <= 120.0 else None
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower().removesuffix("pt").strip()
+        try:
+            val = float(cleaned)
+        except ValueError:
+            return None
+        return val if 0.0 <= val <= 120.0 else None
+    return None
+
+
+def _is_horizontal_rule_paragraph(paragraph: Paragraph) -> bool:
+    p_pr = paragraph._p.pPr
+    if p_pr is None:
+        return False
+    p_bdr = p_pr.find(qn("w:pBdr"))
+    if p_bdr is None:
+        return False
+    bottom = p_bdr.find(qn("w:bottom"))
+    if bottom is None:
+        return False
+    val = (bottom.get(qn("w:val")) or "").strip().lower()
+    return bool(val) and val not in ("none", "nil")
+
+
+def _write_horizontal_rule(doc: Any) -> None:
+    para = doc.add_paragraph()
+    para.paragraph_format.space_before = Pt(6)
+    para.paragraph_format.space_after = Pt(6)
+    p_pr = para._p.get_or_add_pPr()
+    p_bdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "6")
+    bottom.set(qn("w:space"), "1")
+    bottom.set(qn("w:color"), "CBD5E1")
+    p_bdr.append(bottom)
+    p_pr.append(p_bdr)
+
+
 def _paragraph_attrs(paragraph: Paragraph) -> dict[str, Any]:
     """Extract paragraph attributes supported by Deskforge Writer."""
     attrs: dict[str, Any] = {}
@@ -485,6 +542,14 @@ def _paragraph_attrs(paragraph: Paragraph) -> dict[str, Any]:
         attrs["indentLeft"] = _format_indent_pt(float(fmt.left_indent.pt))
     if fmt.right_indent is not None and float(fmt.right_indent.pt) > 0.5:
         attrs["indentRight"] = _format_indent_pt(float(fmt.right_indent.pt))
+    if fmt.space_before is not None:
+        before_pt = float(fmt.space_before.pt)
+        if 0.0 <= before_pt <= 120.0:
+            attrs["spaceBefore"] = _format_spacing_pt(before_pt)
+    if fmt.space_after is not None:
+        after_pt = float(fmt.space_after.pt)
+        if 0.0 <= after_pt <= 120.0:
+            attrs["spaceAfter"] = _format_spacing_pt(after_pt)
 
     return attrs
 
@@ -513,6 +578,12 @@ def _read_paragraphs_into_blocks(doc: Any, paragraphs: list[Paragraph]) -> list[
             flush_list()
             blocks.append({"type": "pageBreak"})
             continue
+
+        if not inline and not image_blocks and not has_page_break and list_info is None:
+            if _is_horizontal_rule_paragraph(paragraph):
+                flush_list()
+                blocks.append({"type": "horizontalRule"})
+                continue
 
         if image_blocks and not inline and list_info is None:
             flush_list()
@@ -619,9 +690,24 @@ def _read_table_width_px(table: Table) -> int | None:
     return None
 
 
+def _read_cell_shading(tc: Any) -> str | None:
+    tc_pr = tc.tcPr
+    if tc_pr is None:
+        return None
+    shd = tc_pr.find(qn("w:shd"))
+    if shd is None:
+        return None
+    fill = (shd.get(qn("w:fill")) or "").strip().lstrip("#")
+    if re.fullmatch(r"[0-9a-fA-F]{6}", fill):
+        return f"#{fill.lower()}"
+    return None
+
+
 def _read_table_block(doc: Any, table: Table) -> dict[str, Any]:
     """Convert a python-docx Table into a TipTap table JSON node."""
     row_nodes: list[dict[str, Any]] = []
+    vmerge_owners: dict[int, dict[str, Any]] = {}
+
     for row_idx, row in enumerate(table.rows):
         tr_pr = row._tr.trPr
         is_header_row = (
@@ -629,11 +715,54 @@ def _read_table_block(doc: Any, table: Table) -> dict[str, Any]:
         )
         cell_type = "tableHeader" if is_header_row else "tableCell"
         cell_nodes: list[dict[str, Any]] = []
-        for cell in row.cells:
-            cell_blocks = _read_paragraphs_into_blocks(doc, list(cell.paragraphs))
+        col_cursor = 0
+
+        for tc in row._tr.tc_lst:
+            tc_pr = tc.tcPr
+            grid_span = 1
+            if tc_pr is not None:
+                gs = tc_pr.find(qn("w:gridSpan"))
+                if gs is not None:
+                    raw_span = gs.get(qn("w:val"))
+                    if raw_span and raw_span.isdigit() and int(raw_span) >= 1:
+                        grid_span = int(raw_span)
+
+            v_merge = tc_pr.find(qn("w:vMerge")) if tc_pr is not None else None
+            if v_merge is not None:
+                v_val = (v_merge.get(qn("w:val")) or "").strip().lower()
+                if v_val != "restart":
+                    owner = vmerge_owners.get(col_cursor)
+                    if owner is not None:
+                        owner_attrs = owner.setdefault("attrs", {})
+                        owner_attrs["rowspan"] = int(owner_attrs.get("rowspan", 1)) + 1
+                    col_cursor += grid_span
+                    continue
+
+            cell_obj = _Cell(tc, table)
+            cell_blocks = _read_paragraphs_into_blocks(doc, list(cell_obj.paragraphs))
             if not cell_blocks:
                 cell_blocks = [{"type": "paragraph"}]
-            cell_nodes.append({"type": cell_type, "content": cell_blocks})
+
+            cell_attrs: dict[str, Any] = {}
+            if grid_span > 1:
+                cell_attrs["colspan"] = grid_span
+            bg_color = _read_cell_shading(tc)
+            if bg_color:
+                cell_attrs["backgroundColor"] = bg_color
+
+            cell_node: dict[str, Any] = {"type": cell_type, "content": cell_blocks}
+            if cell_attrs:
+                cell_node["attrs"] = cell_attrs
+            cell_nodes.append(cell_node)
+
+            if v_merge is not None and (v_merge.get(qn("w:val")) or "").strip().lower() == "restart":
+                for c in range(col_cursor, col_cursor + grid_span):
+                    vmerge_owners[c] = cell_node
+            else:
+                for c in range(col_cursor, col_cursor + grid_span):
+                    vmerge_owners.pop(c, None)
+
+            col_cursor += grid_span
 
         row_node: dict[str, Any] = {"type": "tableRow", "content": cell_nodes}
         if row.height is not None:
@@ -716,6 +845,21 @@ def _read_header_footer(doc: Any) -> dict[str, Any]:
 def read_docx(file_path: Path | str) -> dict[str, Any]:
     """Read a .docx file into a TipTap/ProseMirror JSON document."""
     path = Path(file_path)
+    if not path.is_file():
+        raise ValueError(f"File not found: {path}")
+
+    size_bytes = path.stat().st_size
+    if size_bytes > MAX_DOCX_BYTES:
+        size_mb = size_bytes / (1024 * 1024)
+        raise ValueError(
+            f"File is too large ({size_mb:.1f} MB). Deskforge Writer supports .docx files up to 25 MB."
+        )
+
+    if not zipfile.is_zipfile(path):
+        raise ValueError(
+            "This file is not a valid Word (.docx) package. It may be corrupted or in an unsupported format."
+        )
+
     doc = Document(str(path))
     blocks: list[dict[str, Any]] = []
     para_batch: list[Paragraph] = []
@@ -744,6 +888,77 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
     }
 
 
+def read_plain_text_doc(file_path: Path | str) -> dict[str, Any]:
+    """Read a .txt or .md file into a TipTap/ProseMirror JSON document."""
+    path = Path(file_path)
+    if not path.is_file():
+        raise ValueError(f"File not found: {path}")
+
+    size_bytes = path.stat().st_size
+    if size_bytes > MAX_TEXT_BYTES:
+        size_mb = size_bytes / (1024 * 1024)
+        raise ValueError(
+            f"Text file is too large ({size_mb:.1f} MB). Deskforge Writer supports .txt and .md files up to 2 MB."
+        )
+
+    raw_bytes = path.read_bytes()
+    if b"\x00" in raw_bytes[:4096]:
+        raise ValueError("This file appears to contain binary data rather than plain text.")
+
+    text = raw_bytes.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    is_markdown = path.suffix.lower() == ".md"
+    blocks: list[dict[str, Any]] = []
+
+    if is_markdown:
+        for line in text.split("\n"):
+            stripped = line.strip()
+            if not stripped:
+                blocks.append({"type": "paragraph"})
+            elif stripped in ("---", "***", "___"):
+                blocks.append({"type": "horizontalRule"})
+            elif stripped.startswith("### "):
+                blocks.append({
+                    "type": "heading",
+                    "attrs": {"level": 3},
+                    "content": [{"type": "text", "text": stripped[4:]}],
+                })
+            elif stripped.startswith("## "):
+                blocks.append({
+                    "type": "heading",
+                    "attrs": {"level": 2},
+                    "content": [{"type": "text", "text": stripped[3:]}],
+                })
+            elif stripped.startswith("# "):
+                blocks.append({
+                    "type": "heading",
+                    "attrs": {"level": 1},
+                    "content": [{"type": "text", "text": stripped[2:]}],
+                })
+            elif stripped.startswith("> "):
+                blocks.append({
+                    "type": "blockquote",
+                    "content": [{"type": "paragraph", "content": [{"type": "text", "text": stripped[2:]}]}],
+                })
+            else:
+                blocks.append({"type": "paragraph", "content": [{"type": "text", "text": line}]})
+    else:
+        for line in text.split("\n"):
+            if line:
+                blocks.append({"type": "paragraph", "content": [{"type": "text", "text": line}]})
+            else:
+                blocks.append({"type": "paragraph"})
+
+    if not blocks:
+        blocks = [{"type": "paragraph"}]
+
+    return {
+        "type": "doc",
+        "content": blocks,
+        "pageSetup": default_page_setup(),
+        "headerFooter": default_header_footer(),
+    }
+
+
 def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -> None:
     if not attrs:
         return
@@ -759,6 +974,12 @@ def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -
     right_pt = _parse_indent_pt(attrs.get("indentRight"))
     if right_pt is not None:
         paragraph.paragraph_format.right_indent = Pt(right_pt)
+    before_pt = _parse_spacing_pt(attrs.get("spaceBefore"))
+    if before_pt is not None:
+        paragraph.paragraph_format.space_before = Pt(before_pt)
+    after_pt = _parse_spacing_pt(attrs.get("spaceAfter"))
+    if after_pt is not None:
+        paragraph.paragraph_format.space_after = Pt(after_pt)
 
 
 def _apply_run_marks(
@@ -1025,6 +1246,23 @@ def _apply_table_width_px(docx_table: Any, width_px: object, col_count: int) -> 
         col.width = Pt(per_col_pt)
 
 
+def _apply_cell_shading(docx_cell: Any, raw_color: object) -> None:
+    if not isinstance(raw_color, str):
+        return
+    hex_str = raw_color.strip().lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", hex_str):
+        return
+    tc_pr = docx_cell._tc.get_or_add_tcPr()
+    existing = tc_pr.find(qn("w:shd"))
+    if existing is not None:
+        tc_pr.remove(existing)
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), hex_str.upper())
+    tc_pr.append(shd)
+
+
 def _write_table_block(doc: Any, table_node: dict[str, Any]) -> None:
     """Write a TipTap table JSON node into the python-docx document."""
     rows = [
@@ -1032,8 +1270,38 @@ def _write_table_block(doc: Any, table_node: dict[str, Any]) -> None:
         for row in (table_node.get("content") or [])
         if isinstance(row, dict) and row.get("type") == "tableRow"
     ]
-    col_count = max((len(row.get("content") or []) for row in rows), default=0)
-    if not rows or col_count == 0:
+    if not rows:
+        return
+
+    occupied: set[tuple[int, int]] = set()
+    placements: list[tuple[int, int, int, int, dict[str, Any]]] = []
+    col_count = 0
+
+    for r_idx, row_node in enumerate(rows):
+        cells = [
+            cell
+            for cell in (row_node.get("content") or [])
+            if isinstance(cell, dict) and cell.get("type") in ("tableCell", "tableHeader")
+        ]
+        c_cursor = 0
+        for cell_node in cells:
+            while (r_idx, c_cursor) in occupied:
+                c_cursor += 1
+            attrs = cell_node.get("attrs") if isinstance(cell_node.get("attrs"), dict) else {}
+            colspan = attrs.get("colspan", 1)
+            rowspan = attrs.get("rowspan", 1)
+            colspan = int(colspan) if isinstance(colspan, (int, float)) and colspan >= 1 else 1
+            rowspan = int(rowspan) if isinstance(rowspan, (int, float)) and rowspan >= 1 else 1
+            rowspan = min(rowspan, len(rows) - r_idx)
+
+            for rr in range(r_idx, r_idx + rowspan):
+                for cc in range(c_cursor, c_cursor + colspan):
+                    occupied.add((rr, cc))
+            col_count = max(col_count, c_cursor + colspan)
+            placements.append((r_idx, c_cursor, rowspan, colspan, cell_node))
+            c_cursor += colspan
+
+    if col_count == 0:
         return
 
     docx_table = doc.add_table(rows=len(rows), cols=col_count)
@@ -1059,27 +1327,36 @@ def _write_table_block(doc: Any, table_node: dict[str, Any]) -> None:
             tr_pr = docx_row._tr.get_or_add_trPr()
             tr_pr.append(OxmlElement("w:tblHeader"))
 
-        for c_idx, cell_node in enumerate(cells[:col_count]):
-            docx_cell = docx_row.cells[c_idx]
-            cell_blocks = [b for b in (cell_node.get("content") or []) if isinstance(b, dict)]
-            if not cell_blocks:
-                continue
+    for r_idx, c_idx, _rowspan, _colspan, cell_node in placements:
+        docx_cell = docx_table.cell(r_idx, c_idx)
+        cell_attrs = cell_node.get("attrs") if isinstance(cell_node.get("attrs"), dict) else {}
+        _apply_cell_shading(docx_cell, cell_attrs.get("backgroundColor"))
 
-            used_initial = False
-            for block in cell_blocks:
-                block_type = block.get("type")
-                attrs = block.get("attrs") if isinstance(block.get("attrs"), dict) else {}
-                if block_type in ("paragraph", "heading"):
+        cell_blocks = [b for b in (cell_node.get("content") or []) if isinstance(b, dict)]
+        if not cell_blocks:
+            continue
+
+        used_initial = False
+        for block in cell_blocks:
+            block_type = block.get("type")
+            attrs = block.get("attrs") if isinstance(block.get("attrs"), dict) else {}
+            if block_type in ("paragraph", "heading"):
+                para = docx_cell.paragraphs[0] if not used_initial else docx_cell.add_paragraph()
+                used_initial = True
+                _apply_paragraph_attrs(para, attrs)
+                _write_inline_nodes(para, block.get("content"))
+            else:
+                fallback_text = _extract_plain_text(block)
+                if fallback_text:
                     para = docx_cell.paragraphs[0] if not used_initial else docx_cell.add_paragraph()
                     used_initial = True
-                    _apply_paragraph_attrs(para, attrs)
-                    _write_inline_nodes(para, block.get("content"))
-                else:
-                    fallback_text = _extract_plain_text(block)
-                    if fallback_text:
-                        para = docx_cell.paragraphs[0] if not used_initial else docx_cell.add_paragraph()
-                        used_initial = True
-                        para.add_run(fallback_text)
+                    para.add_run(fallback_text)
+
+    for r_idx, c_idx, rowspan, colspan, _cell_node in placements:
+        if rowspan > 1 or colspan > 1:
+            end_r = min(len(rows) - 1, r_idx + rowspan - 1)
+            end_c = min(col_count - 1, c_idx + colspan - 1)
+            docx_table.cell(r_idx, c_idx).merge(docx_table.cell(end_r, end_c))
 
 
 def _write_image_block(doc: Any, image_node: dict[str, Any]) -> None:
@@ -1245,6 +1522,8 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
                 _write_blockquote_block(doc, block)
             elif block_type == "pageBreak":
                 doc.add_page_break()
+            elif block_type == "horizontalRule":
+                _write_horizontal_rule(doc)
             elif block_type == "bulletList":
                 _write_list_block(doc, block, is_ordered=False)
             elif block_type == "orderedList":

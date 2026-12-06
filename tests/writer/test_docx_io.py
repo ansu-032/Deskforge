@@ -538,3 +538,107 @@ def test_docx_roundtrip_page_setup_header_footer_breaks_and_scripts(tmp_path: Pa
     assert blocks[1]["content"][0]["content"] == [{"type": "text", "text": "Quoted text"}]
     assert blocks[2]["type"] == "pageBreak"
     assert blocks[3]["content"] == [{"type": "text", "text": "Page two text"}]
+
+
+def test_paragraph_spacing_hr_and_table_merge_shading_roundtrip(tmp_path: Path) -> None:
+    target = tmp_path / "rich_blocks.docx"
+    doc_json = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"spaceBefore": "6pt", "spaceAfter": "12pt"},
+                "content": [{"type": "text", "text": "Spaced intro paragraph"}],
+            },
+            {"type": "horizontalRule"},
+            {
+                "type": "table",
+                "content": [
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {
+                                "type": "tableHeader",
+                                "attrs": {"colspan": 2, "backgroundColor": "#dbeafe"},
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Wide Header"}]}],
+                            },
+                            {
+                                "type": "tableHeader",
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Side"}]}],
+                            },
+                        ],
+                    },
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {
+                                "type": "tableCell",
+                                "attrs": {"rowspan": 2, "backgroundColor": "#fef3c7"},
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Merged Vertical"}]}],
+                            },
+                            {
+                                "type": "tableCell",
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "R1C2"}]}],
+                            },
+                            {
+                                "type": "tableCell",
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "R1C3"}]}],
+                            },
+                        ],
+                    },
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {
+                                "type": "tableCell",
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "R2C2"}]}],
+                            },
+                            {
+                                "type": "tableCell",
+                                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "R2C3"}]}],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+
+    write_docx(doc_json, target)
+    loaded = read_docx(target)
+    blocks = loaded["content"]
+
+    assert blocks[0]["attrs"]["spaceBefore"] == "6pt"
+    assert blocks[0]["attrs"]["spaceAfter"] == "12pt"
+    assert blocks[1]["type"] == "horizontalRule"
+
+    table = blocks[2]
+    assert table["type"] == "table"
+    row0_cells = table["content"][0]["content"]
+    assert len(row0_cells) == 2
+    assert row0_cells[0]["attrs"]["colspan"] == 2
+    assert row0_cells[0]["attrs"]["backgroundColor"] == "#dbeafe"
+
+    row1_cells = table["content"][1]["content"]
+    assert len(row1_cells) == 3
+    assert row1_cells[0]["attrs"]["rowspan"] == 2
+    assert row1_cells[0]["attrs"]["backgroundColor"] == "#fef3c7"
+
+    row2_cells = table["content"][2]["content"]
+    assert len(row2_cells) == 2
+
+
+def test_read_docx_rejects_invalid_and_oversized_files(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    import deskforge_writer.docx_io as docx_io
+
+    corrupt = tmp_path / "not_a_docx.docx"
+    corrupt.write_bytes(b"not a zip archive at all")
+    with pytest.raises(ValueError, match="not a valid Word"):
+        read_docx(corrupt)
+
+    tiny_zip = tmp_path / "big_dummy.docx"
+    write_docx({"type": "doc", "content": [{"type": "paragraph"}]}, tiny_zip)
+    monkeypatch.setattr(docx_io, "MAX_DOCX_BYTES", 10)
+    with pytest.raises(ValueError, match="too large"):
+        read_docx(tiny_zip)

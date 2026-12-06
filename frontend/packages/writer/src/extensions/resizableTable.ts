@@ -1,5 +1,56 @@
 import Table from "@tiptap/extension-table";
+import TableCell from "@tiptap/extension-table-cell";
+import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
+
+function parseBgColor(element: HTMLElement): string | null {
+  const raw = (element.getAttribute("data-bg-color") || element.style.backgroundColor || "").trim();
+  if (!raw) return null;
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+    return raw.toLowerCase();
+  }
+  const rgbMatch = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    const hex = [rgbMatch[1], rgbMatch[2], rgbMatch[3]]
+      .map((n) => Math.max(0, Math.min(255, Number.parseInt(n, 10))).toString(16).padStart(2, "0"))
+      .join("");
+    return `#${hex}`;
+  }
+  return null;
+}
+
+const cellBgAttribute = {
+  backgroundColor: {
+    default: null,
+    parseHTML: (element: HTMLElement) => parseBgColor(element),
+    renderHTML: (attributes: Record<string, unknown>) => {
+      const color = attributes.backgroundColor;
+      if (typeof color !== "string" || !color.trim()) return {};
+      return {
+        "data-bg-color": color.trim(),
+        style: `background-color: ${color.trim()}`,
+      };
+    },
+  },
+};
+
+export const StyledTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...cellBgAttribute,
+    };
+  },
+});
+
+export const StyledTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...cellBgAttribute,
+    };
+  },
+});
 
 export const ResizableTable = Table.extend({
   addAttributes() {

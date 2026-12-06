@@ -220,3 +220,50 @@
   color: var(--df-danger);
   border-color: var(--df-border);
 }
+
+.df-templates-section {
+  margin-bottom: 24px;
+}
+
+.df-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.df-template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-md);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.df-template-card:hover:not(:disabled) {
+  border-color: var(--df-accent);
+  background: var(--df-surface-subtle);
+}
+
+.df-template-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.df-template-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.df-template-desc {
+  font-size: 12px;
+  color: var(--df-text-muted);
+  line-height: 1.35;
+}

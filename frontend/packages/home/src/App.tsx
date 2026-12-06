@@ -4,6 +4,7 @@ import {
   type AppStatus,
   type PywebviewApi,
   type RecentFile,
+  type StarterTemplate,
   type ThemeMode,
   waitForDesktopApi,
 } from "@deskforge/core-ui";
@@ -19,21 +20,24 @@ function formatTimestamp(iso: string): string {
 export function App() {
   const [api, setApi] = useState<PywebviewApi | null>(null);
   const [apps, setApps] = useState<AppStatus[]>([]);
+  const [templates, setTemplates] = useState<StarterTemplate[]>([]);
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const [theme, setTheme] = useState<ThemeMode>("system");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadHomeData = useCallback(async (desktopApi: PywebviewApi) => {
-    const [config, appList, recent] = await Promise.all([
+    const [config, appList, recent, templateList] = await Promise.all([
       desktopApi.get_config(),
       desktopApi.list_apps(),
       desktopApi.list_recent_files(),
+      desktopApi.list_templates ? desktopApi.list_templates() : Promise.resolve([]),
     ]);
     setTheme(config.theme);
     applyTheme(config.theme);
     setApps(appList);
     setRecentFiles(recent);
+    setTemplates(templateList);
   }, []);
 
   useEffect(() => {
@@ -59,11 +63,11 @@ export function App() {
     };
   }, [loadHomeData]);
 
-  async function handleLaunchApp(appId: string, filePath?: string) {
+  async function handleLaunchApp(appId: string, filePath?: string, templateId?: string) {
     if (!api) return;
     setError(null);
     try {
-      await api.open_app(appId, filePath ?? null);
+      await api.open_app(appId, filePath ?? null, templateId ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not open ${appId}.`);
     }
@@ -152,6 +156,29 @@ export function App() {
       </aside>
 
       <main className="df-main">
+        {templates.length > 0 && (
+          <section className="df-templates-section" aria-label="Start from Template">
+            <div className="df-main-header">
+              <h2 className="df-main-title">Start from Template</h2>
+              <span className="df-badge">Writer starters</span>
+            </div>
+            <div className="df-templates-grid">
+              {templates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className="df-template-card"
+                  disabled={!api}
+                  onClick={() => void handleLaunchApp(tpl.app_id || "writer", undefined, tpl.id)}
+                >
+                  <span className="df-template-name">{tpl.name}</span>
+                  <span className="df-template-desc">{tpl.description}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div className="df-main-header">
           <h2 className="df-main-title">Recent Files</h2>
           <span className="df-badge">Stored locally on this machine</span>

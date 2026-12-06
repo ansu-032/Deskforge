@@ -43,8 +43,8 @@ KNOWN_APPS: tuple[AppManifest, ...] = (
     AppManifest(
         app_id="writer",
         name="Deskforge Writer",
-        description="Create and edit documents (.docx, PDF export)",
-        extensions=(".docx",),
+        description="Create and edit documents (.docx, .txt, .md, PDF export)",
+        extensions=(".docx", ".txt", ".md"),
         package_name="deskforge_writer",
         entry_module="deskforge_writer.main",
     ),
@@ -114,7 +114,11 @@ def resolve_app_for_file(file_path: Path | str) -> AppManifest | None:
     return None
 
 
-def launch_app(app_id: str, file_path: Path | str | None = None) -> subprocess.Popen[bytes]:
+def launch_app(
+    app_id: str,
+    file_path: Path | str | None = None,
+    template: str | None = None,
+) -> subprocess.Popen[bytes]:
     """Spawn a Deskforge app in its own separate desktop window/process."""
     manifest = _MANIFEST_BY_ID.get(app_id)
     if manifest is None:
@@ -125,5 +129,7 @@ def launch_app(app_id: str, file_path: Path | str | None = None) -> subprocess.P
     cmd = [sys.executable, "-m", manifest.entry_module]
     if file_path is not None:
         cmd.append(str(Path(file_path).expanduser().resolve()))
+    elif template:
+        cmd.extend(["--template", template])
 
     return subprocess.Popen(cmd, start_new_session=True)

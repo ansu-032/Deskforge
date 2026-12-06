@@ -5,14 +5,12 @@ import FontFamily from "@tiptap/extension-font-family";
 import Highlight from "@tiptap/extension-highlight";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
-import TableCell from "@tiptap/extension-table-cell";
-import TableHeader from "@tiptap/extension-table-header";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import TextAlign from "@tiptap/extension-text-align";
 import TextStyle from "@tiptap/extension-text-style";
 import Underline from "@tiptap/extension-underline";
-import { applyTheme, waitForDesktopApi } from "@deskforge/core-ui";
+import { applyTheme, type StarterTemplate, waitForDesktopApi } from "@deskforge/core-ui";
 import { EditorContextMenu, type ContextMenuState } from "./components/EditorContextMenu";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { HeaderFooterModal } from "./components/HeaderFooterModal";
@@ -23,13 +21,20 @@ import { TableBar } from "./components/TableBar";
 import { TableResizeOverlay } from "./components/TableResizeOverlay";
 import { Toolbar } from "./components/Toolbar";
 import { WordCountModal } from "./components/WordCountModal";
+import { AutoCorrect } from "./extensions/autoCorrect";
 import { FindReplace } from "./extensions/findReplace";
 import { FontSize } from "./extensions/fontSize";
 import { LineHeight } from "./extensions/lineHeight";
 import { PageBreak } from "./extensions/pageBreak";
 import { PAGE_GAP_PX, Pagination, recomputePagination } from "./extensions/pagination";
 import { ParagraphIndent } from "./extensions/paragraphIndent";
-import { ResizableTable, ResizableTableRow } from "./extensions/resizableTable";
+import { ParagraphSpacing } from "./extensions/paragraphSpacing";
+import {
+  ResizableTable,
+  ResizableTableRow,
+  StyledTableCell,
+  StyledTableHeader,
+} from "./extensions/resizableTable";
 import { RichImage } from "./extensions/richImage";
 import { Subscript, Superscript } from "./extensions/scriptMarks";
 import { StyledBulletList, StyledOrderedList } from "./extensions/styledLists";
@@ -78,6 +83,8 @@ export function App() {
   const [headerFooterOpen, setHeaderFooterOpen] = useState<boolean>(false);
   const [wordCountOpen, setWordCountOpen] = useState<boolean>(false);
   const [spellcheck, setSpellcheck] = useState<boolean>(true);
+  const [autoCorrect, setAutoCorrect] = useState<boolean>(true);
+  const [templates, setTemplates] = useState<StarterTemplate[]>([]);
   const [pageZoom, setPageZoom] = useState<number>(1);
   const [pageCount, setPageCount] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -106,8 +113,8 @@ export function App() {
         resizable: true,
       }),
       ResizableTableRow,
-      TableHeader,
-      TableCell,
+      StyledTableHeader,
+      StyledTableCell,
       RichImage,
       Link.configure({
         openOnClick: false,
@@ -132,8 +139,10 @@ export function App() {
       }),
       LineHeight,
       ParagraphIndent,
+      ParagraphSpacing,
       PageBreak,
       TabIndent,
+      AutoCorrect,
       Pagination,
       FindReplace,
     ],
@@ -168,12 +177,14 @@ export function App() {
       setApi(writerApi);
 
       try {
-        const [config, loaded] = await Promise.all([
+        const [config, loaded, templateList] = await Promise.all([
           writerApi.get_config(),
           writerApi.load_document(),
+          writerApi.list_templates ? writerApi.list_templates() : Promise.resolve([]),
         ]);
         if (!active) return;
 
+        setTemplates(templateList);
         applyTheme(config.theme);
         setFilePath(loaded.file_path);
         setFileName(loaded.file_name);
@@ -232,6 +243,14 @@ export function App() {
     if (!editor) return;
     editor.view.dom.setAttribute("spellcheck", spellcheck ? "true" : "false");
   }, [editor, spellcheck]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const storage = editor.storage as unknown as { autoCorrect?: { enabled: boolean } };
+    if (storage.autoCorrect) {
+      storage.autoCorrect.enabled = autoCorrect;
+    }
+  }, [editor, autoCorrect]);
 
   const buildDocumentPayload = useCallback(() => {
     if (!editor) return null;
@@ -377,9 +396,21 @@ export function App() {
     await api.open_app("writer");
   }, [api]);
 
+  const handleNewFromTemplate = useCallback(
+    async (templateId: string) => {
+      if (!api) return;
+      await api.open_app("writer", null, templateId);
+    },
+    [api],
+  );
+
   const handleOpen = useCallback(async () => {
     if (!api) return;
-    const chosen = await api.open_file_dialog(["Word Documents (*.docx)"]);
+    const chosen = await api.open_file_dialog([
+      "Documents (*.docx;*.txt;*.md)",
+      "Word Documents (*.docx)",
+      "Text & Markdown (*.txt;*.md)",
+    ]);
     if (chosen) {
       await api.open_app("writer", chosen);
     }
@@ -559,8 +590,11 @@ export function App() {
           exportingPdf={exportingPdf}
           findOpen={findOpen}
           spellcheck={spellcheck}
+          autoCorrect={autoCorrect}
+          templates={templates}
           linkRequestId={linkRequestId}
           onNewWindow={() => void handleNewWindow()}
+          onNewFromTemplate={(tplId) => void handleNewFromTemplate(tplId)}
           onOpen={() => void handleOpen()}
           onSave={() => void handleSave()}
           onSaveAs={() => void handleSaveAs()}
@@ -570,6 +604,7 @@ export function App() {
           onOpenPageSetup={() => setPageSetupOpen(true)}
           onOpenHeaderFooter={() => setHeaderFooterOpen(true)}
           onToggleSpellcheck={() => setSpellcheck((prev) => !prev)}
+          onToggleAutoCorrect={() => setAutoCorrect((prev) => !prev)}
           onToggleFind={() => {
             if (findOpen) {
               editor?.commands.clearFindSearch();

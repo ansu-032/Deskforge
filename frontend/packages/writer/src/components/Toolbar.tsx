@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
+import type { StarterTemplate } from "@deskforge/core-ui";
 import type { BulletStyle, NumberStyle } from "../extensions/styledLists";
 import {
   AlignCenterIcon,
   AlignJustifyIcon,
   AlignLeftIcon,
   AlignRightIcon,
+  AutoCorrectIcon,
   BulletListIcon,
   ChecklistIcon,
   ClearFormatIcon,
   HeaderFooterIcon,
   HighlightIcon,
+  HorizontalRuleIcon,
   ImageIcon,
   LineSpacingIcon,
   LinkIcon,
@@ -32,8 +35,11 @@ interface ToolbarProps {
   exportingPdf: boolean;
   findOpen: boolean;
   spellcheck: boolean;
+  autoCorrect: boolean;
+  templates: StarterTemplate[];
   linkRequestId: number;
   onNewWindow: () => void;
+  onNewFromTemplate: (templateId: string) => void;
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
@@ -43,6 +49,7 @@ interface ToolbarProps {
   onOpenPageSetup: () => void;
   onOpenHeaderFooter: () => void;
   onToggleSpellcheck: () => void;
+  onToggleAutoCorrect: () => void;
   onToggleFind: () => void;
 }
 
@@ -698,6 +705,171 @@ function LinkMenu({
   );
 }
 
+const PARAGRAPH_SPACE_OPTIONS: readonly DropdownOption[] = [
+  { value: "", label: "Auto" },
+  { value: "0pt", label: "0 pt" },
+  { value: "6pt", label: "6 pt" },
+  { value: "12pt", label: "12 pt" },
+  { value: "18pt", label: "18 pt" },
+];
+
+function SpacingMenu({
+  editor,
+  lineHeight,
+  spaceBefore,
+  spaceAfter,
+  onSelectLineHeight,
+}: {
+  editor: Editor | null;
+  lineHeight: string;
+  spaceBefore: string;
+  spaceAfter: string;
+  onSelectLineHeight: (value: string) => void;
+}) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+
+  return (
+    <div className="df-dropdown" ref={containerRef}>
+      <button
+        type="button"
+        aria-label="Line & paragraph spacing"
+        aria-expanded={open}
+        title="Line & paragraph spacing"
+        className="df-dropdown-trigger df-dropdown-trigger-icon"
+        disabled={!editor}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <LineSpacingIcon />
+        <span className="df-dropdown-caret">▾</span>
+      </button>
+
+      {open && (
+        <div className="df-popover df-spacing-popover" role="dialog" aria-label="Line & paragraph spacing">
+          <div className="df-spacing-section">
+            <span className="df-spacing-heading">Line Spacing</span>
+            <div className="df-spacing-chips">
+              {LINE_HEIGHT_OPTIONS.map((opt) => (
+                <button
+                  key={`lh-${opt.value || "default"}`}
+                  type="button"
+                  className={`df-chip-btn ${lineHeight === opt.value ? "is-selected" : ""}`}
+                  onClick={() => onSelectLineHeight(opt.value)}
+                >
+                  {opt.value === "" ? "Default" : opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="df-spacing-section">
+            <span className="df-spacing-heading">Space Before Paragraph</span>
+            <div className="df-spacing-chips">
+              {PARAGRAPH_SPACE_OPTIONS.map((opt) => (
+                <button
+                  key={`sb-${opt.value || "auto"}`}
+                  type="button"
+                  className={`df-chip-btn ${spaceBefore === opt.value ? "is-selected" : ""}`}
+                  onClick={() =>
+                    editor
+                      ?.chain()
+                      .focus()
+                      .setParagraphSpacing({ spaceBefore: opt.value || null })
+                      .run()
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="df-spacing-section">
+            <span className="df-spacing-heading">Space After Paragraph</span>
+            <div className="df-spacing-chips">
+              {PARAGRAPH_SPACE_OPTIONS.map((opt) => (
+                <button
+                  key={`sa-${opt.value || "auto"}`}
+                  type="button"
+                  className={`df-chip-btn ${spaceAfter === opt.value ? "is-selected" : ""}`}
+                  onClick={() =>
+                    editor
+                      ?.chain()
+                      .focus()
+                      .setParagraphSpacing({ spaceAfter: opt.value || null })
+                      .run()
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TemplateNewControl({
+  hasBridge,
+  templates,
+  onNewWindow,
+  onNewFromTemplate,
+}: {
+  hasBridge: boolean;
+  templates: StarterTemplate[];
+  onNewWindow: () => void;
+  onNewFromTemplate: (templateId: string) => void;
+}) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+
+  return (
+    <div className="df-split-btn" ref={containerRef}>
+      <button
+        type="button"
+        className="df-tool-btn df-split-main"
+        disabled={!hasBridge}
+        title="New Blank Window (Ctrl+N)"
+        onClick={onNewWindow}
+      >
+        New
+      </button>
+      {templates.length > 0 && (
+        <button
+          type="button"
+          className="df-tool-btn df-split-caret"
+          aria-label="New from template"
+          aria-expanded={open}
+          disabled={!hasBridge}
+          title="New from Template"
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          ▾
+        </button>
+      )}
+      {open && templates.length > 0 && (
+        <div className="df-dropdown-menu df-template-menu" role="menu">
+          {templates.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              role="menuitem"
+              className="df-dropdown-option df-template-option"
+              onClick={() => {
+                setOpen(false);
+                onNewFromTemplate(tpl.id);
+              }}
+            >
+              <span className="df-template-opt-name">{tpl.name}</span>
+              <span className="df-template-opt-desc">{tpl.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Toolbar({
   editor,
   hasBridge,
@@ -705,8 +877,11 @@ export function Toolbar({
   exportingPdf,
   findOpen,
   spellcheck,
+  autoCorrect,
+  templates,
   linkRequestId,
   onNewWindow,
+  onNewFromTemplate,
   onOpen,
   onSave,
   onSaveAs,
@@ -716,6 +891,7 @@ export function Toolbar({
   onOpenPageSetup,
   onOpenHeaderFooter,
   onToggleSpellcheck,
+  onToggleAutoCorrect,
   onToggleFind,
 }: ToolbarProps) {
   const textStyleAttrs = editor ? editor.getAttributes("textStyle") : {};
@@ -733,6 +909,10 @@ export function Toolbar({
     typeof highlightAttrs.color === "string" ? highlightAttrs.color : null;
   const rawLineHeight = headingAttrs.lineHeight ?? paragraphAttrs.lineHeight;
   const currentLineHeight = typeof rawLineHeight === "string" ? rawLineHeight : "";
+  const rawSpaceBefore = headingAttrs.spaceBefore ?? paragraphAttrs.spaceBefore;
+  const currentSpaceBefore = typeof rawSpaceBefore === "string" ? rawSpaceBefore : "";
+  const rawSpaceAfter = headingAttrs.spaceAfter ?? paragraphAttrs.spaceAfter;
+  const currentSpaceAfter = typeof rawSpaceAfter === "string" ? rawSpaceAfter : "";
   const bulletAttrs = editor ? editor.getAttributes("bulletList") : {};
   const orderedAttrs = editor ? editor.getAttributes("orderedList") : {};
   const currentBulletStyle =
@@ -811,20 +991,17 @@ export function Toolbar({
   return (
     <div className="df-toolbar" role="toolbar" aria-label="Document formatting">
       <div className="df-tool-group">
+        <TemplateNewControl
+          hasBridge={hasBridge}
+          templates={templates}
+          onNewWindow={onNewWindow}
+          onNewFromTemplate={onNewFromTemplate}
+        />
         <button
           type="button"
           className="df-tool-btn"
           disabled={!hasBridge}
-          title="New Window (Ctrl+N)"
-          onClick={onNewWindow}
-        >
-          New
-        </button>
-        <button
-          type="button"
-          className="df-tool-btn"
-          disabled={!hasBridge}
-          title="Open .docx (Ctrl+O)"
+          title="Open Document (.docx, .txt, .md) (Ctrl+O)"
           onClick={onOpen}
         >
           Open
@@ -1130,14 +1307,12 @@ export function Toolbar({
             editor?.chain().focus().setOrderedListStyle(style as NumberStyle).run()
           }
         />
-        <DropdownMenu
-          label="Line & paragraph spacing"
-          disabled={!editor}
-          value={currentLineHeight}
-          options={LINE_HEIGHT_OPTIONS}
-          triggerIcon={<LineSpacingIcon />}
-          hideLabelText
-          onSelect={handleLineHeightChange}
+        <SpacingMenu
+          editor={editor}
+          lineHeight={currentLineHeight}
+          spaceBefore={currentSpaceBefore}
+          spaceAfter={currentSpaceAfter}
+          onSelectLineHeight={handleLineHeightChange}
         />
       </div>
 
@@ -1171,6 +1346,16 @@ export function Toolbar({
           onClick={() => editor?.chain().focus().toggleBlockquote().run()}
         >
           <QuoteIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Insert horizontal line"
+          className="df-tool-btn df-icon-btn"
+          disabled={!editor}
+          title="Horizontal Line"
+          onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+        >
+          <HorizontalRuleIcon />
         </button>
         <button
           type="button"
@@ -1217,6 +1402,17 @@ export function Toolbar({
           onClick={onToggleSpellcheck}
         >
           <SpellcheckIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Toggle AutoCorrect"
+          aria-pressed={autoCorrect}
+          className={`df-tool-btn df-icon-btn ${autoCorrect ? "is-active" : ""}`}
+          disabled={!editor}
+          title={autoCorrect ? "AutoCorrect: On (typos & arrows)" : "AutoCorrect: Off"}
+          onClick={onToggleAutoCorrect}
+        >
+          <AutoCorrectIcon />
         </button>
         <button
           type="button"

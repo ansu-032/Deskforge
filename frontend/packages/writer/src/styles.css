@@ -1523,3 +1523,153 @@
     display: none !important;
   }
 }
+
+.df-editor-content .ProseMirror hr {
+  border: none;
+  border-top: 1.5px solid var(--df-border-strong);
+  margin: 12px 0;
+}
+
+.df-popover-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.df-tool-btn-has-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.df-swatch-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid var(--df-border-strong);
+}
+
+.df-table-fill-popover {
+  top: calc(100% + 4px);
+  left: 0;
+  padding: 8px;
+}
+
+.df-swatch-row {
+  display: flex;
+  gap: 6px;
+}
+
+.df-swatch-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--df-border-strong);
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--df-text-muted);
+}
+
+.df-swatch-btn.is-selected {
+  outline: 2px solid var(--df-accent);
+  outline-offset: 1px;
+}
+
+.df-swatch-btn-sm {
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+
+.df-context-swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.df-context-swatch-label {
+  font-size: 12px;
+  color: var(--df-text-muted);
+}
+
+.df-context-swatches {
+  display: flex;
+  gap: 4px;
+}
+
+.df-spacing-popover {
+  min-width: 228px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-spacing-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.df-spacing-heading {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--df-text-muted);
+}
+
+.df-spacing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.df-chip-btn {
+  padding: 3px 7px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.df-chip-btn:hover {
+  background: var(--df-surface-subtle);
+}
+
+.df-chip-btn.is-selected {
+  background: var(--df-accent);
+  border-color: var(--df-accent);
+  color: #ffffff;
+}
+
+.df-template-menu {
+  min-width: 220px;
+}
+
+.df-template-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+}
+
+.df-template-opt-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.df-template-opt-desc {
+  font-size: 11px;
+  color: var(--df-text-muted);
+  white-space: normal;
+  text-align: left;
+}
