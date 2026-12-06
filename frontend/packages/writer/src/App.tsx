@@ -27,6 +27,7 @@ import { FindReplace } from "./extensions/findReplace";
 import { FontSize } from "./extensions/fontSize";
 import { LineHeight } from "./extensions/lineHeight";
 import { PageBreak } from "./extensions/pageBreak";
+import { PAGE_GAP_PX, Pagination, recomputePagination } from "./extensions/pagination";
 import { ParagraphIndent } from "./extensions/paragraphIndent";
 import { ResizableTable, ResizableTableRow } from "./extensions/resizableTable";
 import { RichImage } from "./extensions/richImage";
@@ -78,12 +79,15 @@ export function App() {
   const [wordCountOpen, setWordCountOpen] = useState<boolean>(false);
   const [spellcheck, setSpellcheck] = useState<boolean>(true);
   const [pageZoom, setPageZoom] = useState<number>(1);
+  const [pageCount, setPageCount] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(null);
 
   const apiRef = useRef<WriterBridgeApi | null>(null);
   const dirtyRef = useRef<boolean>(false);
   const suppressUpdateRef = useRef<boolean>(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const paginationRafRef = useRef<number | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -130,6 +134,7 @@ export function App() {
       ParagraphIndent,
       PageBreak,
       TabIndent,
+      Pagination,
       FindReplace,
     ],
     editorProps: {
@@ -440,6 +445,64 @@ export function App() {
 
   const pageMetrics = computePageMetrics(pageSetup);
 
+  const schedulePagination = useCallback(() => {
+    if (!editor) return;
+    if (paginationRafRef.current !== null) {
+      window.cancelAnimationFrame(paginationRafRef.current);
+    }
+    paginationRafRef.current = window.requestAnimationFrame(() => {
+      paginationRafRef.current = null;
+      recomputePagination(
+        editor,
+        {
+          pageHeightPx: pageMetrics.minHeightPx,
+          marginTopPx: pageMetrics.marginTopPx,
+          marginBottomPx: pageMetrics.marginBottomPx,
+        },
+        (nextCount) => setPageCount(nextCount),
+      );
+    });
+  }, [editor, pageMetrics.minHeightPx, pageMetrics.marginTopPx, pageMetrics.marginBottomPx]);
+
+  useEffect(() => {
+    if (!editor) return;
+    schedulePagination();
+
+    const onUpdate = () => schedulePagination();
+    const onSelectionUpdate = () => {
+      if (!pageRef.current) return;
+      try {
+        const coords = editor.view.coordsAtPos(editor.state.selection.from);
+        const stackRect = pageRef.current.getBoundingClientRect();
+        const relY = (coords.top - stackRect.top) / (pageZoom || 1);
+        const stride = pageMetrics.minHeightPx + PAGE_GAP_PX;
+        const pageIdx = Math.max(0, Math.floor(Math.max(0, relY) / stride));
+        setCurrentPage(Math.min(pageCount, pageIdx + 1));
+      } catch {
+        // Ignore transient selection coords before layout
+      }
+    };
+
+    editor.on("update", onUpdate);
+    editor.on("selectionUpdate", onSelectionUpdate);
+    const observer =
+      typeof ResizeObserver !== "undefined" && pageRef.current
+        ? new ResizeObserver(() => schedulePagination())
+        : null;
+    if (observer && pageRef.current) {
+      observer.observe(pageRef.current);
+    }
+
+    return () => {
+      editor.off("update", onUpdate);
+      editor.off("selectionUpdate", onSelectionUpdate);
+      observer?.disconnect();
+      if (paginationRafRef.current !== null) {
+        window.cancelAnimationFrame(paginationRafRef.current);
+      }
+    };
+  }, [editor, schedulePagination, pageMetrics.minHeightPx, pageZoom, pageCount]);
+
   async function handleRestoreRecovery() {
     if (!editor || !recoveryDraft) return;
     suppressUpdateRef.current = true;
@@ -583,8 +646,7 @@ export function App() {
           className="df-writer-page"
           style={{
             width: `min(${pageMetrics.widthPx}px, 100%)`,
-            minHeight: `${pageMetrics.minHeightPx}px`,
-            padding: `${pageMetrics.marginTopPx}px ${pageMetrics.marginRightPx}px ${pageMetrics.marginBottomPx}px ${pageMetrics.marginLeftPx}px`,
+            minHeight: `${pageCount * pageMetrics.minHeightPx + (pageCount - 1) * PAGE_GAP_PX}px`,
             zoom: pageZoom,
           }}
           onClick={(event) => {
@@ -619,32 +681,53 @@ export function App() {
             });
           }}
         >
-          {headerFooter.headerText && (
-            <button
-              type="button"
-              className="df-page-header-band"
-              title="Edit Header & Footer"
-              onClick={() => setHeaderFooterOpen(true)}
-            >
-              {headerFooter.headerText}
-            </button>
-          )}
+          <div className="df-page-cards" aria-hidden="true">
+            {Array.from({ length: pageCount }, (_, pageIdx) => (
+              <div
+                key={pageIdx}
+                className="df-page-card"
+                style={{
+                  height: `${pageMetrics.minHeightPx}px`,
+                  marginBottom: pageIdx < pageCount - 1 ? `${PAGE_GAP_PX}px` : undefined,
+                }}
+              >
+                {headerFooter.headerText && (
+                  <button
+                    type="button"
+                    className="df-page-header-band"
+                    title="Edit Header & Footer"
+                    onClick={() => setHeaderFooterOpen(true)}
+                  >
+                    {headerFooter.headerText}
+                  </button>
+                )}
 
-          <EditorContent editor={editor} className="df-editor-content" />
+                {(headerFooter.footerText || headerFooter.showPageNumber) && (
+                  <button
+                    type="button"
+                    className="df-page-footer-band"
+                    title="Edit Header & Footer"
+                    onClick={() => setHeaderFooterOpen(true)}
+                  >
+                    <span>{headerFooter.footerText}</span>
+                    {headerFooter.showPageNumber && (
+                      <span className="df-page-num-preview">
+                        Page {pageIdx + 1} of {pageCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
 
-          {(headerFooter.footerText || headerFooter.showPageNumber) && (
-            <button
-              type="button"
-              className="df-page-footer-band"
-              title="Edit Header & Footer"
-              onClick={() => setHeaderFooterOpen(true)}
-            >
-              <span>{headerFooter.footerText}</span>
-              {headerFooter.showPageNumber && (
-                <span className="df-page-num-preview">Page 1</span>
-              )}
-            </button>
-          )}
+          <EditorContent
+            editor={editor}
+            className="df-editor-content"
+            style={{
+              padding: `${pageMetrics.marginTopPx}px ${pageMetrics.marginRightPx}px ${pageMetrics.marginBottomPx}px ${pageMetrics.marginLeftPx}px`,
+            }}
+          />
 
           <TableResizeOverlay editor={editor} pageRef={pageRef} pageZoom={pageZoom} />
         </div>
@@ -694,7 +777,8 @@ export function App() {
             {stats.words} {stats.words === 1 ? "word" : "words"} · {stats.chars} chars
           </button>
           <span>
-            {pageSetup.paperSize} ({pageSetup.orientation})
+            Page {Math.min(currentPage, pageCount)} of {pageCount} · {pageSetup.paperSize} (
+            {pageSetup.orientation})
           </span>
         </div>
 

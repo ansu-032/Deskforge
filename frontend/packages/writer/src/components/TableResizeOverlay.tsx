@@ -166,10 +166,11 @@ export function TableResizeOverlay({
     const startWidth = rect.width;
     const startHeight = rect.height;
 
-    const pageStyle = window.getComputedStyle(pageRef.current);
+    const marginContainer = pageRef.current.querySelector(".df-editor-content") ?? pageRef.current;
+    const pageStyle = window.getComputedStyle(marginContainer);
     const padLeft = Number.parseFloat(pageStyle.paddingLeft) || 76;
     const padRight = Number.parseFloat(pageStyle.paddingRight) || 76;
-    const maxTableWidth = Math.max(240, pageRef.current.clientWidth - padLeft - padRight);
+    const maxTableWidth = Math.max(240, marginContainer.clientWidth - padLeft - padRight);
 
     const tableEl = findActiveTableElement(editor);
     const rowCount = tableEl ? tableEl.rows.length : 1;

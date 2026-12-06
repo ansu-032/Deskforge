@@ -81,13 +81,13 @@ function ImageNodeView({ node, selected, updateAttributes, editor, getPos }: Nod
     const startW = rect.width;
     const startH = rect.height;
 
-    const pageEl = frameRef.current.closest(".df-writer-page");
+    const editorContentEl = frameRef.current.closest(".df-editor-content") ?? frameRef.current.closest(".df-writer-page");
     let maxW = 642;
-    if (pageEl) {
-      const style = window.getComputedStyle(pageEl);
+    if (editorContentEl) {
+      const style = window.getComputedStyle(editorContentEl);
       const padL = Number.parseFloat(style.paddingLeft) || 76;
       const padR = Number.parseFloat(style.paddingRight) || 76;
-      maxW = Math.max(200, pageEl.clientWidth - padL - padR);
+      maxW = Math.max(200, editorContentEl.clientWidth - padL - padR);
     }
 
     function onMove(moveEvent: MouseEvent) {

@@ -804,12 +804,32 @@
 .df-writer-page {
   position: relative;
   width: min(794px, 100%);
-  min-height: 1040px;
   margin: 0 auto;
-  padding: 72px 76px;
+  background: transparent;
+}
+
+.df-page-cards {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.df-page-card {
+  position: relative;
+  width: 100%;
   background: var(--df-surface);
   box-shadow: var(--df-shadow-page);
   border-radius: 2px;
+}
+
+.df-pagination-spacer {
+  display: block;
+  width: 100%;
+  flex: 0 0 auto;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .df-table-resize-box {
@@ -903,6 +923,8 @@
 }
 
 .df-editor-content .ProseMirror {
+  display: flex;
+  flex-direction: column;
   min-height: 890px;
   outline: none;
   font-size: 14.5px;
@@ -1246,6 +1268,7 @@
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+  pointer-events: auto;
   z-index: 2;
 }
 
@@ -1280,16 +1303,27 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 18px 0;
-  border-top: 1px dashed var(--df-border-strong);
+  height: 24px;
+  margin: 0;
+  flex: 0 0 auto;
   user-select: none;
   -webkit-user-select: none;
 }
 
+.df-page-break::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed var(--df-border-strong);
+}
+
 .df-page-break-label {
+  position: relative;
   padding: 0 8px;
-  margin-top: -10px;
-  background: var(--df-surface);
+  background: var(--df-bg);
+  border-radius: 2px;
   font-size: 10.5px;
   color: var(--df-text-muted);
   letter-spacing: 0.03em;
@@ -1450,7 +1484,9 @@
   .df-table-resize-box,
   .df-image-bg-chip,
   .df-context-menu,
-  .df-modal-backdrop {
+  .df-modal-backdrop,
+  .df-page-cards,
+  .df-pagination-spacer {
     display: none !important;
   }
 
