@@ -160,8 +160,8 @@ class CoreBridge:
         """Pick a local document and launch its matching Deskforge app window."""
         chosen = self.open_file_dialog(
             [
-                "Office & Text Documents (*.docx;*.txt;*.md;*.xlsx;*.csv;*.pptx)",
-                "Word & Text Documents (*.docx;*.txt;*.md)",
+                "Office and Text Documents (*.docx;*.txt;*.md;*.xlsx;*.csv;*.pptx)",
+                "Word and Text Documents (*.docx;*.txt;*.md)",
                 "Spreadsheets (*.xlsx;*.csv)",
                 "Presentations (*.pptx)",
             ]
@@ -223,6 +223,70 @@ def resolve_app_icon_path(app_id: str, package_dir: Path) -> Path | None:
     return None
 
 
+def resolve_gtk_window(window: Any) -> Any:
+    """Return the underlying Gtk.Window for a pywebview Window (where window.native is Gtk.ApplicationWindow)."""
+    if window is None:
+        return None
+    native_obj = getattr(window, "native", None)
+    if native_obj is None:
+        return None
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+
+        if isinstance(native_obj, Gtk.Window):
+            return native_obj
+        nested = getattr(native_obj, "window", None)
+        if isinstance(nested, Gtk.Window):
+            return nested
+    except Exception:
+        logger.debug("Could not inspect GTK window object", exc_info=True)
+    return getattr(native_obj, "window", None) or native_obj
+
+
+def resolve_gtk_webkit_view(window: Any) -> Any:
+    """Locate the WebKit2.WebView inside a pywebview GTK window."""
+    if window is None:
+        return None
+    native_obj = getattr(window, "native", None)
+    if native_obj is not None:
+        direct = getattr(native_obj, "webview", None)
+        if direct is not None:
+            return direct
+
+    uid = getattr(window, "uid", None)
+    if uid is not None:
+        try:
+            from webview.platforms.gtk import BrowserView
+
+            bv = BrowserView.instances.get(uid)
+            if bv is not None and getattr(bv, "webview", None) is not None:
+                return bv.webview
+        except Exception:
+            logger.debug("Could not inspect pywebview BrowserView registry", exc_info=True)
+
+    gtk_win = resolve_gtk_window(window)
+    if gtk_win is not None and hasattr(gtk_win, "get_children"):
+        try:
+            import gi
+
+            gi.require_version("WebKit2", "4.1")
+            from gi.repository import WebKit2
+
+            stack = list(gtk_win.get_children())
+            while stack:
+                widget = stack.pop()
+                if isinstance(widget, WebKit2.WebView):
+                    return widget
+                if hasattr(widget, "get_children"):
+                    stack.extend(widget.get_children())
+        except Exception:
+            logger.debug("Could not search GTK widget tree for WebKit2.WebView", exc_info=True)
+    return None
+
+
 def confirm_discard_unsaved_changes(window: Any, entity_label: str = "document") -> bool:
     """Prompt the user before closing a dirty window without deadlocking the GTK main loop.
 
@@ -243,13 +307,12 @@ def confirm_discard_unsaved_changes(window: Any, entity_label: str = "document")
         gi.require_version("Gtk", "3.0")
         from gi.repository import GLib, Gtk
 
-        native_view = getattr(window, "native", None)
-        parent_win = getattr(native_view, "window", None)
-        if GLib.main_depth() > 0 and isinstance(parent_win, Gtk.Window):
+        parent_win = resolve_gtk_window(window)
+        if GLib.main_depth() > 0 and (isinstance(parent_win, Gtk.Window) or getattr(window, "native", None) is not None):
             dialog = Gtk.MessageDialog(
-                transient_for=parent_win,
+                transient_for=parent_win if isinstance(parent_win, Gtk.Window) else None,
                 modal=True,
-                destroy_with_parent=True,
+                destroy_with_parent=isinstance(parent_win, Gtk.Window),
                 message_type=Gtk.MessageType.WARNING,
                 buttons=Gtk.ButtonsType.NONE,
                 text=title,
@@ -285,14 +348,14 @@ def _configure_gtk_webview(window: Any, app_id: str = "writer", icon_path: Path 
         if icon_path is not None and icon_path.is_file():
             pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon_path), 128, 128, True)
             Gtk.Window.set_default_icon(pixbuf)
-            gtk_win = getattr(window, "native", None)
+            gtk_win = resolve_gtk_window(window)
             if gtk_win is not None and hasattr(gtk_win, "set_icon"):
                 gtk_win.set_icon(pixbuf)
     except Exception:
         logger.debug("Could not apply GTK window icon", exc_info=True)
 
     try:
-        webkit_view = getattr(getattr(window, "native", None), "webview", None)
+        webkit_view = resolve_gtk_webkit_view(window)
         if webkit_view is None:
             return
         ctx = webkit_view.get_context()

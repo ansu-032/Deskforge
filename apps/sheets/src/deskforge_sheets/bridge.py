@@ -253,7 +253,7 @@ class SheetsBridge(CoreBridge):
             default_filename=default_name,
             file_types=[
                 "Excel Workbook (*.xlsx)",
-                "CSV (Comma-delimited) (*.csv)",
+                "CSV Files (*.csv)",
             ],
             directory=str(target_dir),
         )

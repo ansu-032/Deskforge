@@ -461,7 +461,7 @@ export function App() {
     const chosen = await api.open_file_dialog([
       "Documents (*.docx;*.txt;*.md)",
       "Word Documents (*.docx)",
-      "Text & Markdown (*.txt;*.md)",
+      "Text and Markdown (*.txt;*.md)",
     ]);
     if (!chosen) return;
 
