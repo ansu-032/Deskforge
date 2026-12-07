@@ -42,7 +42,7 @@ def atomic_write_text(target: Path, content: str, encoding: str = "utf-8") -> No
 class AppConfig:
     """Shared user settings across all Deskforge applications."""
 
-    theme: ThemeMode = "system"
+    theme: ThemeMode = "light"
     recent_limit: int = 20
     autosave_interval_seconds: int = 30
     privacy_notice_seen: bool = False
@@ -54,8 +54,8 @@ class AppConfig:
 
     @classmethod
     def from_dict(cls, raw: dict[str, object]) -> AppConfig:
-        theme_val = raw.get("theme", "system")
-        theme: ThemeMode = theme_val if theme_val in VALID_THEMES else "system"  # type: ignore[assignment]
+        theme_val = raw.get("theme", "light")
+        theme: ThemeMode = theme_val if theme_val in VALID_THEMES else "light"  # type: ignore[assignment]
 
         recent_raw = raw.get("recent_limit", 20)
         recent_limit = recent_raw if isinstance(recent_raw, int) and 1 <= recent_raw <= 200 else 20

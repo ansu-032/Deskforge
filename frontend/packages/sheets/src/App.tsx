@@ -3,6 +3,8 @@ import {
   applyTheme,
   PrivacyNoticeModal,
   type StarterTemplate,
+  type ThemeMode,
+  ThemeToggleButton,
   type UpdateCheckResult,
   UpdateStatusControl,
   waitForDesktopApi,
@@ -12,7 +14,7 @@ import { ConditionalFormatModal } from "./components/ConditionalFormatModal";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { FormulaBar } from "./components/FormulaBar";
 import { SheetContextMenu, type SheetContextState } from "./components/SheetContextMenu";
-import { SheetGrid } from "./components/SheetGrid";
+import { ROW_WINDOW_SIZE, SheetGrid } from "./components/SheetGrid";
 import { SheetsToolbar } from "./components/SheetsToolbar";
 import { SheetTabs } from "./components/SheetTabs";
 import {
@@ -47,6 +49,7 @@ import type {
   ChartConfig,
   ChartType,
   ConditionalRule,
+  LoadProgressResult,
   LoadWorkbookResult,
   SaveWorkbookResult,
   SelectionRange,
@@ -102,13 +105,19 @@ export function App() {
   const [cfModalOpen, setCfModalOpen] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
   const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState<boolean>(true);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
+  const [loadingProgress, setLoadingProgress] = useState<LoadProgressResult | null>(null);
+  const [rowWindowPage, setRowWindowPage] = useState<number>(0);
+  const [jumpRowInput, setJumpRowInput] = useState<string>("");
 
   const apiRef = useRef<SheetsBridgeApi | null>(null);
   const workbookRef = useRef<WorkbookData>(workbook);
   workbookRef.current = workbook;
+  const fetchedChunksRef = useRef<Set<string>>(new Set());
+  const fetchingChunksRef = useRef<Set<string>>(new Set());
 
   const activeSheetIndex = Math.max(
     0,
@@ -124,7 +133,8 @@ export function App() {
 
   const commitWorkbook = useCallback(
     (next: WorkbookData, recordUndo = true) => {
-      if (recordUndo) {
+      const sheet = next.sheets[next.activeSheetIndex] ?? next.sheets[0];
+      if (recordUndo && !sheet?.isLargePaged) {
         setUndoStack((prev) => [...prev.slice(-59), workbookRef.current]);
         setRedoStack([]);
       }
@@ -133,6 +143,43 @@ export function App() {
     },
     [markDirty],
   );
+
+  const startAsyncProgressPoll = useCallback((sheetsApi: SheetsBridgeApi, name: string) => {
+    setLoadingProgress({
+      status: "loading",
+      percent: 5,
+      rows_loaded: 0,
+      message: `Opening ${name}...`,
+    });
+    const timer = window.setInterval(() => {
+      if (!sheetsApi.get_load_progress) {
+        window.clearInterval(timer);
+        setLoadingProgress(null);
+        return;
+      }
+      void sheetsApi.get_load_progress().then((prog) => {
+        if (prog.status === "ready" && prog.workbook) {
+          window.clearInterval(timer);
+          fetchedChunksRef.current = new Set(["0:0"]);
+          fetchingChunksRef.current.clear();
+          setRowWindowPage(0);
+          setWorkbook(prog.workbook);
+          setUndoStack([]);
+          setRedoStack([]);
+          setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
+          setIsDirty(false);
+          setLoadingProgress(null);
+        } else if (prog.status === "error") {
+          window.clearInterval(timer);
+          setError(prog.error || prog.message || "Failed to load spreadsheet.");
+          setLoadingProgress(null);
+        } else {
+          setLoadingProgress(prog);
+        }
+      });
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -149,6 +196,7 @@ export function App() {
           sheetsApi.list_templates ? sheetsApi.list_templates() : Promise.resolve([]),
         ]);
         if (!active) return;
+        setTheme(config.theme);
         applyTheme(config.theme);
         setTemplates(templateList);
         setCheckUpdatesEnabled(config.check_updates ?? true);
@@ -158,7 +206,14 @@ export function App() {
         setFilePath(loaded.file_path);
         setFileName(loaded.file_name);
         setIsCsv(Boolean(loaded.is_csv));
-        setWorkbook(recalculateWorkbook(loaded.workbook));
+        fetchedChunksRef.current.clear();
+        fetchingChunksRef.current.clear();
+        setRowWindowPage(0);
+        if (loaded.loading_async) {
+          startAsyncProgressPoll(sheetsApi, loaded.file_name);
+        } else {
+          setWorkbook(recalculateWorkbook(loaded.workbook));
+        }
         if (loaded.recovery_draft) {
           setRecoveryDraft(loaded.recovery_draft);
         }
@@ -179,6 +234,14 @@ export function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!editing || isDirty) return;
+    const orig = activeSheet.cells[cellKey(selection.anchor.row, selection.anchor.col)]?.raw ?? "";
+    if (editDraft !== orig) {
+      markDirty();
+    }
+  }, [editing, editDraft, isDirty, activeSheet.cells, selection.anchor.row, selection.anchor.col, markDirty]);
 
   useEffect(() => {
     if (!api || !isDirty) return;
@@ -209,18 +272,65 @@ export function App() {
     [activeSheet, selection],
   );
 
+  const syncLargeUpdates = useCallback(
+    (updates: Array<{ row: number; col: number; raw: string }>) => {
+      if (!activeSheet.isLargePaged || updates.length === 0) return;
+      void apiRef.current?.update_large_cells?.(
+        activeSheetIndex,
+        updates.map((u) => ({
+          row: u.row,
+          col: u.col,
+          raw: u.raw,
+          value: u.raw,
+        })),
+      );
+    },
+    [activeSheet.isLargePaged, activeSheetIndex],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    if (activeSheet.isLargePaged) {
+      const clearUpdates: Array<{ row: number; col: number; raw: string }> = [];
+      const maxClearCells = 10000;
+      for (let r = normSel.minRow; r <= normSel.maxRow && clearUpdates.length < maxClearCells; r += 1) {
+        for (let c = normSel.minCol; c <= normSel.maxCol && clearUpdates.length < maxClearCells; c += 1) {
+          if (activeSheet.cells[cellKey(r, c)]) {
+            clearUpdates.push({ row: r, col: c, raw: "" });
+          }
+        }
+      }
+      syncLargeUpdates(clearUpdates);
+    }
+    commitWorkbook(clearSelectionValues(workbookRef.current, activeSheetIndex, selection));
+  }, [
+    activeSheet.isLargePaged,
+    activeSheet.cells,
+    normSel.minRow,
+    normSel.maxRow,
+    normSel.minCol,
+    normSel.maxCol,
+    syncLargeUpdates,
+    commitWorkbook,
+    activeSheetIndex,
+    selection,
+  ]);
+
   const moveSelection = useCallback(
     (dRow: number, dCol: number, extend = false) => {
       const base = extend ? selection.focus : selection.anchor;
       const nextRow = Math.max(0, Math.min(activeSheet.rowCount - 1, base.row + dRow));
       const nextCol = Math.max(0, Math.min(activeSheet.colCount - 1, base.col + dCol));
+      const targetPage = Math.floor(nextRow / ROW_WINDOW_SIZE);
+      if (targetPage !== rowWindowPage) {
+        setRowWindowPage(targetPage);
+      }
       if (extend) {
         setSelection({ anchor: selection.anchor, focus: { row: nextRow, col: nextCol } });
       } else {
         setSelection({ anchor: { row: nextRow, col: nextCol }, focus: { row: nextRow, col: nextCol } });
       }
     },
-    [selection, activeSheet.rowCount, activeSheet.colCount],
+    [selection, activeSheet.rowCount, activeSheet.colCount, rowWindowPage],
   );
 
   const startEdit = useCallback(
@@ -236,6 +346,16 @@ export function App() {
   const commitEdit = useCallback(
     (moveRow = 0, moveCol = 0) => {
       if (editing) {
+        if (activeSheet.isLargePaged) {
+          void apiRef.current?.update_large_cells?.(activeSheetIndex, [
+            {
+              row: selection.anchor.row,
+              col: selection.anchor.col,
+              raw: editDraft,
+              value: editDraft,
+            },
+          ]);
+        }
         const nextWb = setCellRaw(
           workbookRef.current,
           activeSheetIndex,
@@ -250,7 +370,7 @@ export function App() {
         moveSelection(moveRow, moveCol, false);
       }
     },
-    [editing, editDraft, activeSheetIndex, selection.anchor.row, selection.anchor.col, commitWorkbook, moveSelection],
+    [editing, editDraft, activeSheet.isLargePaged, activeSheetIndex, selection.anchor.row, selection.anchor.col, commitWorkbook, moveSelection],
   );
 
   const cancelEdit = useCallback(() => {
@@ -313,13 +433,93 @@ export function App() {
     setFilePath(loaded.file_path);
     setFileName(loaded.file_name);
     setIsCsv(Boolean(loaded.is_csv));
+    fetchedChunksRef.current.clear();
+    fetchingChunksRef.current.clear();
+    setRowWindowPage(0);
+    if (loaded.loading_async && apiRef.current) {
+      startAsyncProgressPoll(apiRef.current, loaded.file_name);
+      return;
+    }
     setWorkbook(recalculateWorkbook(loaded.workbook));
     setUndoStack([]);
     setRedoStack([]);
     setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
     setRecoveryDraft(loaded.recovery_draft ?? null);
     setIsDirty(false);
-  }, []);
+  }, [startAsyncProgressPoll]);
+
+  const handleVisibleRowsChange = useCallback(
+    (startRow: number, endRow: number) => {
+      const sheet = workbookRef.current.sheets[activeSheetIndex];
+      const desktopApi = apiRef.current;
+      if (!sheet?.isLargePaged || !desktopApi?.fetch_sheet_rows) return;
+
+      const CHUNK = 300;
+      const firstChunk = Math.floor(startRow / CHUNK);
+      const lastChunk = Math.floor(endRow / CHUNK);
+
+      for (let cIdx = firstChunk; cIdx <= lastChunk; cIdx += 1) {
+        const cacheKey = `${activeSheetIndex}:${cIdx}`;
+        if (fetchedChunksRef.current.has(cacheKey) || fetchingChunksRef.current.has(cacheKey)) {
+          continue;
+        }
+        fetchingChunksRef.current.add(cacheKey);
+        const cStart = cIdx * CHUNK;
+        const cEnd = cStart + CHUNK - 1;
+        void desktopApi
+          .fetch_sheet_rows(activeSheetIndex, cStart, cEnd)
+          .then((rowsMap) => {
+            fetchedChunksRef.current.add(cacheKey);
+            fetchingChunksRef.current.delete(cacheKey);
+            if (!rowsMap || Object.keys(rowsMap).length === 0) return;
+            setWorkbook((prev) => {
+              const curSheet = prev.sheets[activeSheetIndex];
+              if (!curSheet) return prev;
+              let nextCells = { ...curSheet.cells, ...rowsMap };
+              // Cap JS memory cache on giant workbooks around ~25k cell entries
+              const allKeys = Object.keys(nextCells);
+              if (allKeys.length > 30000) {
+                const pruned: typeof nextCells = {};
+                const keepMin = Math.max(0, startRow - 1200);
+                const keepMax = endRow + 1200;
+                for (const k of allKeys) {
+                  const rowPart = Number.parseInt(k.split(",")[0], 10);
+                  if (rowPart < curSheet.frozenRows || (rowPart >= keepMin && rowPart <= keepMax)) {
+                    pruned[k] = nextCells[k];
+                  }
+                }
+                nextCells = pruned;
+                fetchedChunksRef.current.clear();
+                for (let ck = firstChunk; ck <= lastChunk; ck += 1) {
+                  fetchedChunksRef.current.add(`${activeSheetIndex}:${ck}`);
+                }
+              }
+              return {
+                ...prev,
+                sheets: prev.sheets.map((s, idx) =>
+                  idx === activeSheetIndex ? { ...s, cells: nextCells } : s,
+                ),
+              };
+            });
+          })
+          .catch(() => {
+            fetchingChunksRef.current.delete(cacheKey);
+          });
+      }
+    },
+    [activeSheetIndex],
+  );
+
+  const navigateToCell = useCallback(
+    (row: number, col: number) => {
+      const clampedR = Math.max(0, Math.min(activeSheet.rowCount - 1, row));
+      const clampedC = Math.max(0, Math.min(activeSheet.colCount - 1, col));
+      const targetPage = Math.floor(clampedR / ROW_WINDOW_SIZE);
+      setRowWindowPage(targetPage);
+      setSelection({ anchor: { row: clampedR, col: clampedC }, focus: { row: clampedR, col: clampedC } });
+    },
+    [activeSheet.rowCount, activeSheet.colCount],
+  );
 
   const handleOpen = useCallback(async () => {
     if (!api) return;
@@ -397,8 +597,8 @@ export function App() {
 
   const handleCut = useCallback(async () => {
     await handleCopy();
-    commitWorkbook(clearSelectionValues(workbookRef.current, activeSheetIndex, selection));
-  }, [handleCopy, commitWorkbook, activeSheetIndex, selection]);
+    handleClearSelection();
+  }, [handleCopy, handleClearSelection]);
 
   const handlePaste = useCallback(async () => {
     try {
@@ -415,11 +615,12 @@ export function App() {
           updates.push({ row: targetRow, col: targetCol, raw: adjusted });
         });
       });
+      syncLargeUpdates(updates);
       commitWorkbook(setCellsBatch(workbookRef.current, activeSheetIndex, updates));
     } catch {
       setError("Clipboard paste was blocked. Paste inside the formula bar or cell.");
     }
-  }, [selection.anchor.row, selection.anchor.col, commitWorkbook, activeSheetIndex]);
+  }, [selection.anchor.row, selection.anchor.col, syncLargeUpdates, commitWorkbook, activeSheetIndex]);
 
   const handleAutoSum = useCallback(() => {
     const { row, col } = selection.anchor;
@@ -551,7 +752,7 @@ export function App() {
         startEdit(selection.anchor.row, selection.anchor.col);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        commitWorkbook(clearSelectionValues(workbookRef.current, activeSheetIndex, selection));
+        handleClearSelection();
       } else if (
         event.key.length === 1 &&
         !event.ctrlKey &&
@@ -576,6 +777,7 @@ export function App() {
     handleCopy,
     handleCut,
     handlePaste,
+    handleClearSelection,
     moveSelection,
     startEdit,
     selection,
@@ -637,6 +839,14 @@ export function App() {
             {isDirty ? `*${fileName}` : fileName}
           </span>
           <div className="df-titlebar-right">
+            <ThemeToggleButton
+              theme={theme}
+              onToggle={(nextTheme) => {
+                setTheme(nextTheme);
+                applyTheme(nextTheme);
+                void api?.set_theme(nextTheme);
+              }}
+            />
             <UpdateStatusControl
               update={updateResult}
               checking={checkingUpdates}
@@ -765,27 +975,25 @@ export function App() {
           }}
           onCommitFormula={() => commitEdit(1, 0)}
           onCancelFormula={cancelEdit}
-          onNavigateRef={(row, col) => {
-            if (editing) commitEdit(0, 0);
-            const r = Math.min(activeSheet.rowCount - 1, row);
-            const c = Math.min(activeSheet.colCount - 1, col);
-            setSelection({ anchor: { row: r, col: c }, focus: { row: r, col: c } });
-          }}
+          onNavigateRef={navigateToCell}
           onAutoSum={handleAutoSum}
         />
 
         <FindReplaceBar
           open={findOpen}
           sheet={activeSheet}
-          onSelectCell={(r, c) =>
-            setSelection({ anchor: { row: r, col: c }, focus: { row: r, col: c } })
+          onSelectCell={navigateToCell}
+          onSearchRemote={(query) =>
+            apiRef.current?.find_in_large_sheet?.(activeSheetIndex, query) ?? Promise.resolve([])
           }
-          onReplaceCell={(r, c, nextRaw) =>
-            commitWorkbook(setCellRaw(workbookRef.current, activeSheetIndex, r, c, nextRaw))
-          }
-          onReplaceBatch={(updates) =>
-            commitWorkbook(setCellsBatch(workbookRef.current, activeSheetIndex, updates))
-          }
+          onReplaceCell={(r, c, nextRaw) => {
+            syncLargeUpdates([{ row: r, col: c, raw: nextRaw }]);
+            commitWorkbook(setCellRaw(workbookRef.current, activeSheetIndex, r, c, nextRaw));
+          }}
+          onReplaceBatch={(updates) => {
+            syncLargeUpdates(updates);
+            commitWorkbook(setCellsBatch(workbookRef.current, activeSheetIndex, updates));
+          }}
           onClose={() => setFindOpen(false)}
         />
 
@@ -832,12 +1040,35 @@ export function App() {
       </header>
 
       <main className="df-sheets-main">
+        {loadingProgress && (
+          <div className="df-loader-overlay" role="status" aria-live="polite">
+            <div className="df-loader-card">
+              <div className="df-loader-title">
+                <span>{loadingProgress.message || "Loading spreadsheet..."}</span>
+                <span>{Math.max(0, Math.min(100, loadingProgress.percent))}%</span>
+              </div>
+              <div className="df-loader-bar-track">
+                <div
+                  className="df-loader-bar-fill"
+                  style={{ width: `${Math.max(2, Math.min(100, loadingProgress.percent))}%` }}
+                />
+              </div>
+              <div className="df-loader-meta">
+                <span>{loadingProgress.rows_loaded.toLocaleString()} rows indexed</span>
+                <span>Streaming via SQLite sheet engine</span>
+              </div>
+            </div>
+          </div>
+        )}
         <SheetGrid
           sheet={activeSheet}
           selection={selection}
           editing={editing}
           editDraft={editDraft}
           zoom={zoom}
+          rowWindowOffset={rowWindowPage * ROW_WINDOW_SIZE}
+          rowWindowLimit={ROW_WINDOW_SIZE}
+          onVisibleRowsChange={handleVisibleRowsChange}
           onSelectRange={setSelection}
           onStartEdit={startEdit}
           onChangeEditDraft={setEditDraft}
@@ -960,6 +1191,9 @@ export function App() {
         activeIndex={activeSheetIndex}
         onSelectSheet={(idx) => {
           if (editing) commitEdit(0, 0);
+          fetchedChunksRef.current.clear();
+          fetchingChunksRef.current.clear();
+          setRowWindowPage(0);
           setWorkbook((prev) => ({ ...prev, activeSheetIndex: idx }));
           setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
         }}
@@ -977,9 +1211,7 @@ export function App() {
         onCut={() => void handleCut()}
         onCopy={() => void handleCopy()}
         onPaste={() => void handlePaste()}
-        onClear={() =>
-          commitWorkbook(clearSelectionValues(workbookRef.current, activeSheetIndex, selection))
-        }
+        onClear={handleClearSelection}
         onInsertRow={() =>
           commitWorkbook(insertRowAt(workbookRef.current, activeSheetIndex, normSel.minRow))
         }
@@ -1004,8 +1236,66 @@ export function App() {
       <footer className="df-sheets-statusbar">
         <div className="df-statusbar-stats">
           <span>
-            {activeSheet.rowCount} rows × {activeSheet.colCount} cols
+            {activeSheet.rowCount.toLocaleString()} rows × {activeSheet.colCount} cols
           </span>
+          {activeSheet.rowCount > ROW_WINDOW_SIZE && (
+            <div className="df-row-pager" aria-label="Row page navigation">
+              <button
+                type="button"
+                className="df-status-btn"
+                disabled={rowWindowPage === 0}
+                onClick={() => {
+                  const nextPage = Math.max(0, rowWindowPage - 1);
+                  setRowWindowPage(nextPage);
+                  navigateToCell(nextPage * ROW_WINDOW_SIZE, selection.anchor.col);
+                }}
+              >
+                ‹ Prev
+              </button>
+              <span className="df-row-pager-label">
+                Rows {(rowWindowPage * ROW_WINDOW_SIZE + 1).toLocaleString()}–
+                {Math.min(
+                  activeSheet.rowCount,
+                  (rowWindowPage + 1) * ROW_WINDOW_SIZE,
+                ).toLocaleString()}{" "}
+                (Page {rowWindowPage + 1}/
+                {Math.ceil(activeSheet.rowCount / ROW_WINDOW_SIZE)})
+              </span>
+              <button
+                type="button"
+                className="df-status-btn"
+                disabled={(rowWindowPage + 1) * ROW_WINDOW_SIZE >= activeSheet.rowCount}
+                onClick={() => {
+                  const maxPage = Math.max(0, Math.ceil(activeSheet.rowCount / ROW_WINDOW_SIZE) - 1);
+                  const nextPage = Math.min(maxPage, rowWindowPage + 1);
+                  setRowWindowPage(nextPage);
+                  navigateToCell(nextPage * ROW_WINDOW_SIZE, selection.anchor.col);
+                }}
+              >
+                Next ›
+              </button>
+              <form
+                className="df-goto-row-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number.parseInt(jumpRowInput.replace(/,/g, "").trim(), 10);
+                  if (!Number.isFinite(parsed) || parsed < 1) return;
+                  const targetRow = Math.min(activeSheet.rowCount - 1, parsed - 1);
+                  navigateToCell(targetRow, selection.anchor.col);
+                  setJumpRowInput("");
+                }}
+              >
+                <input
+                  type="text"
+                  className="df-goto-row-input"
+                  placeholder="Go to row #"
+                  aria-label="Go to row number"
+                  value={jumpRowInput}
+                  onChange={(e) => setJumpRowInput(e.target.value)}
+                />
+              </form>
+            </div>
+          )}
           {selectionStats.count > 0 && (
             <>
               <span>Count: {selectionStats.count}</span>

@@ -223,6 +223,55 @@ def resolve_app_icon_path(app_id: str, package_dir: Path) -> Path | None:
     return None
 
 
+def confirm_discard_unsaved_changes(window: Any, entity_label: str = "document") -> bool:
+    """Prompt the user before closing a dirty window without deadlocking the GTK main loop.
+
+    Returns True when the window should close and discard changes, False to keep editing.
+    """
+    if window is None:
+        return True
+
+    title = "Unsaved changes"
+    message = (
+        f"This {entity_label} has unsaved changes. "
+        "Close anyway and discard your edits?"
+    )
+
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import GLib, Gtk
+
+        native_view = getattr(window, "native", None)
+        parent_win = getattr(native_view, "window", None)
+        if GLib.main_depth() > 0 and isinstance(parent_win, Gtk.Window):
+            dialog = Gtk.MessageDialog(
+                transient_for=parent_win,
+                modal=True,
+                destroy_with_parent=True,
+                message_type=Gtk.MessageType.WARNING,
+                buttons=Gtk.ButtonsType.NONE,
+                text=title,
+            )
+            dialog.format_secondary_text(
+                f"Your {entity_label} has unsaved edits.\n\n"
+                "Choose 'Keep Editing' to return and save (Ctrl+S), "
+                "or 'Discard & Close' to exit without saving."
+            )
+            dialog.add_button("Keep Editing", Gtk.ResponseType.CANCEL)
+            discard_btn = dialog.add_button("Discard & Close", Gtk.ResponseType.OK)
+            discard_btn.get_style_context().add_class("destructive-action")
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+            response = dialog.run()
+            dialog.destroy()
+            return response == Gtk.ResponseType.OK
+    except Exception:
+        logger.debug("GTK confirmation dialog unavailable; falling back to pywebview", exc_info=True)
+
+    return bool(window.create_confirmation_dialog(title, message))
+
+
 def _configure_gtk_webview(window: Any, app_id: str = "writer", icon_path: Path | None = None) -> None:
     """Configure WebKitGTK spellchecking and GTK window icon/app-id on every window."""
     try:

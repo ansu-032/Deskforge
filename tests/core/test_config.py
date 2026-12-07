@@ -28,7 +28,9 @@ def test_atomic_write_text_overwrites_cleanly(tmp_path: Path) -> None:
 
 def test_config_store_roundtrip_and_corrupt_fallback(tmp_path: Path) -> None:
     store = ConfigStore(_make_paths(tmp_path))
-    assert store.load() == AppConfig()
+    defaults = store.load()
+    assert defaults == AppConfig()
+    assert defaults.theme == "light"
 
     updated = store.set_theme("dark")
     assert updated.theme == "dark"

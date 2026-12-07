@@ -89,6 +89,7 @@ export interface SheetData {
   columnFilters?: Record<string, string[]>;
   charts?: ChartConfig[];
   conditionalRules?: ConditionalRule[];
+  isLargePaged?: boolean;
   cells: Record<string, CellData>;
 }
 
@@ -118,12 +119,23 @@ export interface SheetsRecoveryDraft {
 
 export interface LoadWorkbookResult {
   ok: boolean;
+  loading_async?: boolean;
+  is_large?: boolean;
   error?: string;
   file_path: string | null;
   file_name: string;
   is_csv?: boolean;
   workbook: WorkbookData;
   recovery_draft?: SheetsRecoveryDraft | null;
+}
+
+export interface LoadProgressResult {
+  status: "idle" | "loading" | "ready" | "error";
+  percent: number;
+  rows_loaded: number;
+  message: string;
+  error?: string | null;
+  workbook?: WorkbookData;
 }
 
 export interface SaveWorkbookResult {
@@ -146,6 +158,13 @@ export interface ExportPdfResult {
 export interface SheetsBridgeApi extends PywebviewApi {
   load_workbook(): Promise<LoadWorkbookResult>;
   open_file_in_window(file_path: string): Promise<LoadWorkbookResult>;
+  get_load_progress?: () => Promise<LoadProgressResult>;
+  fetch_sheet_rows?: (sheetIdx: number, startRow: number, endRow: number) => Promise<Record<string, CellData>>;
+  update_large_cells?: (
+    sheetIdx: number,
+    updates: Array<{ row: number; col: number; raw: string; value: CellScalar }>,
+  ) => Promise<boolean>;
+  find_in_large_sheet?: (sheetIdx: number, query: string) => Promise<Array<{ row: number; col: number }>>;
   list_templates?: () => Promise<StarterTemplate[]>;
   save_workbook(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;
   save_workbook_as(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;

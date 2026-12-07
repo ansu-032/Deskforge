@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
-from deskforge_core.window import CoreBridge
+from deskforge_core.window import CoreBridge, confirm_discard_unsaved_changes
+from deskforge_sheets.large_store import LargeWorkbookStore, should_use_large_mode
 from deskforge_sheets.pdf_export import export_webview_to_pdf
 from deskforge_sheets.recovery import SheetsRecoveryStore
 from deskforge_sheets.templates import get_template_workbook, list_templates
@@ -35,6 +37,8 @@ class SheetsBridge(CoreBridge):
         self._current_file: Path | None = initial_file
         self._initial_template: str | None = template
         self._is_dirty = False
+        self._large_store: LargeWorkbookStore | None = None
+        self._load_thread: threading.Thread | None = None
         self._recovery = SheetsRecoveryStore(self._paths.recovery_dir)
         self._recovery_key = (
             self._recovery.key_for_file(initial_file)
@@ -50,14 +54,12 @@ class SheetsBridge(CoreBridge):
             window.events.closing += self._on_window_closing
 
     def _on_window_closing(self) -> bool:
-        if self._is_dirty and self._window is not None:
-            should_close = self._window.create_confirmation_dialog(
-                "Unsaved changes",
-                "This spreadsheet has unsaved changes. Close anyway and discard your edits?",
-            )
-            if not should_close:
-                return False
+        if self._is_dirty and not confirm_discard_unsaved_changes(self._window, "spreadsheet"):
+            return False
         self._recovery.clear_draft(self._recovery_key)
+        if self._large_store is not None:
+            self._large_store.close()
+            self._large_store = None
         return True
 
     def _window_title(self) -> str:
@@ -110,6 +112,34 @@ class SheetsBridge(CoreBridge):
             }
 
         try:
+            if self._large_store is not None:
+                self._large_store.close()
+                self._large_store = None
+
+            if should_use_large_mode(self._current_file):
+                store = LargeWorkbookStore()
+                self._large_store = store
+                target_path = self._current_file
+                self._load_thread = threading.Thread(
+                    target=store.load_file,
+                    args=(target_path,),
+                    daemon=True,
+                )
+                self._load_thread.start()
+                self._recent_store.record_open(target_path, app_id="sheets")
+                self._is_dirty = False
+                self._sync_window_title()
+                return {
+                    "ok": True,
+                    "loading_async": True,
+                    "is_large": True,
+                    "file_path": str(target_path),
+                    "file_name": target_path.name,
+                    "is_csv": target_path.suffix.lower() == ".csv",
+                    "workbook": empty_workbook(),
+                    "recovery_draft": None,
+                }
+
             workbook_json = read_workbook(self._current_file)
             self._recent_store.record_open(self._current_file, app_id="sheets")
             self._is_dirty = False
@@ -157,12 +187,42 @@ class SheetsBridge(CoreBridge):
             self._recovery.clear_draft(prev_key)
         return result
 
+    def get_load_progress(self) -> dict[str, Any]:
+        """Poll large-file background loader status and return initial slice once ready."""
+        if self._large_store is None:
+            return {"status": "idle", "percent": 100, "rows_loaded": 0, "message": ""}
+        prog = self._large_store.get_progress()
+        if prog.get("status") == "ready":
+            prog["workbook"] = self._large_store.get_initial_workbook()
+        return prog
+
+    def fetch_sheet_rows(self, sheet_idx: int, start_row: int, end_row: int) -> dict[str, Any]:
+        """Return rows in [start_row, end_row] for the active paged large sheet."""
+        if self._large_store is None:
+            return {}
+        return self._large_store.fetch_rows(int(sheet_idx), int(start_row), int(end_row))
+
+    def update_large_cells(self, sheet_idx: int, updates: list[dict[str, Any]]) -> bool:
+        """Persist cell edits into the active SQLite large-workbook store."""
+        if self._large_store is None:
+            return False
+        self._large_store.update_cells(int(sheet_idx), updates)
+        return True
+
+    def find_in_large_sheet(self, sheet_idx: int, query: str) -> list[dict[str, int]]:
+        """Run fast indexed text search across all rows in the active large sheet."""
+        if self._large_store is None:
+            return []
+        return self._large_store.find_matches(int(sheet_idx), query)
+
     def set_dirty(self, dirty: bool) -> bool:
         self._is_dirty = bool(dirty)
         self._sync_window_title()
         return self._is_dirty
 
     def save_recovery_draft(self, workbook_json: dict[str, Any]) -> bool:
+        if self._large_store is not None:
+            return True
         try:
             self._recovery.save_draft(
                 self._recovery_key,
@@ -205,7 +265,13 @@ class SheetsBridge(CoreBridge):
 
     def _write_to_path(self, workbook_json: dict[str, Any], target: Path) -> dict[str, Any]:
         try:
-            if target.suffix.lower() == ".csv":
+            if self._large_store is not None:
+                active_idx = int(workbook_json.get("activeSheetIndex") or 0)
+                if target.suffix.lower() == ".csv":
+                    self._large_store.export_to_csv(active_idx, target)
+                else:
+                    self._large_store.export_to_xlsx(target)
+            elif target.suffix.lower() == ".csv":
                 write_csv_workbook(workbook_json, target)
             else:
                 write_xlsx(workbook_json, target)
