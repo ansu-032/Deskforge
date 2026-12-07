@@ -1053,10 +1053,6 @@ export function App() {
                   style={{ width: `${Math.max(2, Math.min(100, loadingProgress.percent))}%` }}
                 />
               </div>
-              <div className="df-loader-meta">
-                <span>{loadingProgress.rows_loaded.toLocaleString()} rows indexed</span>
-                <span>Streaming via SQLite sheet engine</span>
-              </div>
             </div>
           </div>
         )}
