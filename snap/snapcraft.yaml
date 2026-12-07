@@ -1,21 +1,30 @@
 name: deskforge
 title: Deskforge
-version: "1.0.0"
+version: "1.0.1"
 base: core24
-summary: Offline Writer (.docx, PDF) and Sheets (.xlsx, .csv, PDF) office suite
+summary: "Offline Office Suite for Word Docs (.docx) & Excel (.xlsx, .csv)"
 description: |
-  Deskforge is a fast, 100% local desktop office suite that keeps every document,
-  spreadsheet, crash-recovery draft, and setting strictly on your own computer.
+  Deskforge is a fast, 100% offline desktop office suite for Ubuntu and Linux —
+  a lightweight local alternative to Microsoft Word, Microsoft Excel, Google Docs,
+  and Google Sheets without cloud accounts, telemetry, or subscriptions.
 
   Included standalone applications:
-  - Deskforge Writer: Multi-page Word (.docx), plain text (.txt), and Markdown (.md)
-    editor with tables, image cropping/filters, spellcheck, AutoCorrect, templates,
-    headers/footers, and direct PDF export.
-  - Deskforge Sheets: Spreadsheet editor (.xlsx and .csv) with formulas, charts
-    (bar, line, pie), conditional formatting, borders, auto-filter, freeze panes,
-    cell merging, templates, and direct PDF export.
+  - Deskforge Sheets (Excel & CSV Spreadsheet Editor): Open, edit, and save
+    Microsoft Excel (.xlsx), CSV (.csv), and PDF files cleanly — including large
+    1M+ row spreadsheets and datasets. Supports formulas (SUM, AVERAGE, IF,
+    VLOOKUP), bar/line/pie charts, conditional formatting, borders, auto-filter,
+    freeze panes, cell merging, sorting, find & replace, and starter templates.
+  - Deskforge Writer (Word Document & Markdown Editor): Create and edit
+    Microsoft Word (.docx), plain text (.txt), Markdown (.md), and PDF documents.
+    Features multi-page layout, headers & footers, tables with cell merge &
+    shading, image cropping/filters, spellcheck, AutoCorrect, paragraph & line
+    spacing, checklists, and starter templates.
+
+  Built for speed and privacy: every document, workbook, crash-recovery draft,
+  and preference stays strictly on your local computer, with light and dark modes.
 grade: stable
 confinement: strict
+license: GPL-3.0-or-later
 icon: snap/gui/deskforge.svg
 contact: https://github.com/ansu-032/Deskforge/issues
 website: https://github.com/ansu-032/Deskforge

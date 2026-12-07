@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-CURRENT_VERSION = "1.0.0"
+CURRENT_VERSION = "1.0.1"
 GITHUB_RELEASES_API = "https://api.github.com/repos/ansu-032/Deskforge/releases/latest"
 GITHUB_RELEASES_PAGE = "https://github.com/ansu-032/Deskforge/releases"
 

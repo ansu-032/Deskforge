@@ -7,6 +7,7 @@ Exec=deskforge.deskforge-sheets %f
 Icon=${SNAP}/meta/gui/deskforge-sheets.svg
 Terminal=false
 Categories=Office;Spreadsheet;
+Keywords=excel;sheets;xlsx;csv;spreadsheet;workbook;formulas;charts;office;pdf;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;
 StartupNotify=true
 StartupWMClass=deskforge-sheets
