@@ -22,7 +22,7 @@ export function App() {
   const [apps, setApps] = useState<AppStatus[]>([]);
   const [templates, setTemplates] = useState<StarterTemplate[]>([]);
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
-  const [theme, setTheme] = useState<ThemeMode>("system");
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -148,9 +148,9 @@ export function App() {
             value={theme}
             onChange={(event) => handleThemeChange(event.target.value as ThemeMode)}
           >
-            <option value="system">System</option>
             <option value="light">Light</option>
             <option value="dark">Dark</option>
+            <option value="system">System</option>
           </select>
         </div>
       </aside>

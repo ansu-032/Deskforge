@@ -14,6 +14,8 @@ import {
   applyTheme,
   PrivacyNoticeModal,
   type StarterTemplate,
+  type ThemeMode,
+  ThemeToggleButton,
   type UpdateCheckResult,
   UpdateStatusControl,
   waitForDesktopApi,
@@ -98,6 +100,7 @@ export function App() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(null);
   const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState<boolean>(true);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
@@ -197,6 +200,7 @@ export function App() {
         if (!active) return;
 
         setTemplates(templateList);
+        setTheme(config.theme);
         applyTheme(config.theme);
         setCheckUpdatesEnabled(config.check_updates ?? true);
         if (!config.privacy_notice_seen) {
@@ -631,6 +635,14 @@ export function App() {
             </span>
           </div>
           <div className="df-titlebar-right">
+            <ThemeToggleButton
+              theme={theme}
+              onToggle={(nextTheme) => {
+                setTheme(nextTheme);
+                applyTheme(nextTheme);
+                void api?.set_theme(nextTheme);
+              }}
+            />
             <UpdateStatusControl
               update={updateResult}
               checking={checkingUpdates}

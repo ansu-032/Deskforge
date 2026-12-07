@@ -7,6 +7,7 @@ interface FindReplaceBarProps {
   open: boolean;
   sheet: SheetData;
   onSelectCell: (row: number, col: number) => void;
+  onSearchRemote?: (query: string) => Promise<Array<{ row: number; col: number }>>;
   onReplaceCell: (row: number, col: number, nextRaw: string) => void;
   onReplaceBatch: (updates: Array<{ row: number; col: number; raw: string }>) => void;
   onClose: () => void;
@@ -16,6 +17,7 @@ export function FindReplaceBar({
   open,
   sheet,
   onSelectCell,
+  onSearchRemote,
   onReplaceCell,
   onReplaceBatch,
   onClose,
@@ -23,6 +25,7 @@ export function FindReplaceBar({
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [matchIdx, setMatchIdx] = useState(0);
+  const [remoteMatches, setRemoteMatches] = useState<Array<{ row: number; col: number }>>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -31,7 +34,8 @@ export function FindReplaceBar({
     }
   }, [open]);
 
-  const matches = useMemo(() => {
+  const localMatches = useMemo(() => {
+    if (sheet.isLargePaged) return [];
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const found: Array<{ row: number; col: number }> = [];
@@ -46,14 +50,44 @@ export function FindReplaceBar({
     }
     found.sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col));
     return found;
-  }, [sheet.cells, query]);
+  }, [sheet.isLargePaged, sheet.cells, query]);
 
   useEffect(() => {
+    if (!open || !sheet.isLargePaged || !onSearchRemote) {
+      setRemoteMatches([]);
+      return;
+    }
+    const q = query.trim();
+    if (!q) {
+      setRemoteMatches([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void onSearchRemote(q).then((res) => {
+        if (!active) return;
+        setRemoteMatches(res);
+        setMatchIdx(0);
+        if (res.length > 0) {
+          onSelectCell(res[0].row, res[0].col);
+        }
+      });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, sheet.isLargePaged, query, onSearchRemote]);
+
+  const matches = sheet.isLargePaged ? remoteMatches : localMatches;
+
+  useEffect(() => {
+    if (sheet.isLargePaged) return;
     setMatchIdx(0);
     if (matches.length > 0 && open) {
       onSelectCell(matches[0].row, matches[0].col);
     }
-  }, [query, open]);
+  }, [query, open, sheet.isLargePaged]);
 
   if (!open) return null;
 

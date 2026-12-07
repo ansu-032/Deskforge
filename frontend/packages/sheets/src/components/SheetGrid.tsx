@@ -7,8 +7,9 @@ import { ChartOverlay } from "./ChartOverlay";
 
 export const DEFAULT_COL_WIDTH = 104;
 export const DEFAULT_ROW_HEIGHT = 26;
-export const ROW_HEADER_WIDTH = 48;
+export const ROW_HEADER_WIDTH = 56;
 export const COL_HEADER_HEIGHT = 26;
+export const ROW_WINDOW_SIZE = 50000;
 
 interface SheetGridProps {
   sheet: SheetData;
@@ -16,6 +17,9 @@ interface SheetGridProps {
   editing: boolean;
   editDraft: string;
   zoom: number;
+  rowWindowOffset?: number;
+  rowWindowLimit?: number;
+  onVisibleRowsChange?: (startRow: number, endRow: number) => void;
   onSelectRange: (sel: SelectionRange) => void;
   onStartEdit: (row: number, col: number, initialText?: string) => void;
   onChangeEditDraft: (value: string) => void;
@@ -36,6 +40,9 @@ export function SheetGrid({
   editing,
   editDraft,
   zoom,
+  rowWindowOffset = 0,
+  rowWindowLimit = ROW_WINDOW_SIZE,
+  onVisibleRowsChange,
   onSelectRange,
   onStartEdit,
   onChangeEditDraft,
@@ -103,13 +110,14 @@ export function SheetGrid({
     return list;
   }, [sheet.colCount, sheet.colWidths]);
 
-  const rowHeights = useMemo(() => {
-    const list: number[] = [];
-    for (let r = 0; r < sheet.rowCount; r += 1) {
-      list.push(sheet.rowHeights[String(r)] ?? DEFAULT_ROW_HEIGHT);
-    }
-    return list;
-  }, [sheet.rowCount, sheet.rowHeights]);
+  function getRowHeight(r: number): number {
+    return sheet.rowHeights[String(r)] ?? DEFAULT_ROW_HEIGHT;
+  }
+
+  const hasCustomRowHeights = useMemo(
+    () => Object.keys(sheet.rowHeights).length > 0,
+    [sheet.rowHeights],
+  );
 
   const frozenColLefts = useMemo(() => {
     const offsets: number[] = [];
@@ -126,10 +134,10 @@ export function SheetGrid({
     let acc = COL_HEADER_HEIGHT;
     for (let r = 0; r < sheet.frozenRows; r += 1) {
       offsets.push(acc);
-      acc += rowHeights[r] ?? DEFAULT_ROW_HEIGHT;
+      acc += sheet.rowHeights[String(r)] ?? DEFAULT_ROW_HEIGHT;
     }
     return offsets;
-  }, [sheet.frozenRows, rowHeights]);
+  }, [sheet.frozenRows, sheet.rowHeights]);
 
   const { mergeTopLeft, mergeCovered } = useMemo(() => {
     const topLeft = new Map<string, MergeRange>();
@@ -147,49 +155,82 @@ export function SheetGrid({
     return { mergeTopLeft: topLeft, mergeCovered: covered };
   }, [sheet.merges]);
 
-  // Calculate visible row window after frozenRows
+  const windowStart = Math.max(sheet.frozenRows, rowWindowOffset);
+  const windowEnd = Math.min(sheet.rowCount - 1, rowWindowOffset + rowWindowLimit - 1);
+
+  useEffect(() => {
+    if (containerRef.current && rowWindowOffset >= 0) {
+      const targetRow = selection.anchor.row;
+      if (targetRow >= windowStart && targetRow <= windowEnd) {
+        const approxY = (targetRow - windowStart) * DEFAULT_ROW_HEIGHT * zoom;
+        const el = containerRef.current;
+        if (approxY < el.scrollTop || approxY > el.scrollTop + el.clientHeight - 60) {
+          el.scrollTop = Math.max(0, approxY - 120);
+        }
+      } else {
+        containerRef.current.scrollTop = 0;
+      }
+    }
+  }, [rowWindowOffset]);
+
+  // Calculate visible row window after frozenRows (O(1) when uniform row heights)
   const { startRow, endRow, topSpacerPx, bottomSpacerPx } = useMemo(() => {
-    const startIdx = Math.min(sheet.frozenRows, sheet.rowCount);
-    const totalNonFrozen = sheet.rowCount - startIdx;
-    if (totalNonFrozen <= 0) {
+    if (windowEnd < windowStart) {
       return { startRow: 0, endRow: -1, topSpacerPx: 0, bottomSpacerPx: 0 };
     }
     const overscanPx = 320;
     const minY = Math.max(0, scrollTop / zoom - overscanPx);
     const maxY = scrollTop / zoom + viewportHeight / zoom + overscanPx;
 
+    if (!hasCustomRowHeights) {
+      const first = Math.min(windowEnd, windowStart + Math.floor(minY / DEFAULT_ROW_HEIGHT));
+      const last = Math.min(windowEnd, windowStart + Math.ceil(maxY / DEFAULT_ROW_HEIGHT));
+      return {
+        startRow: first,
+        endRow: last,
+        topSpacerPx: (first - windowStart) * DEFAULT_ROW_HEIGHT,
+        bottomSpacerPx: Math.max(0, (windowEnd - last) * DEFAULT_ROW_HEIGHT),
+      };
+    }
+
     let acc = 0;
-    let first = sheet.rowCount;
-    let last = startIdx - 1;
+    let first = windowEnd + 1;
+    let last = windowStart - 1;
     let beforePx = 0;
     let afterPx = 0;
 
-    for (let r = startIdx; r < sheet.rowCount; r += 1) {
-      const h = rowHeights[r] ?? DEFAULT_ROW_HEIGHT;
+    for (let r = windowStart; r <= windowEnd; r += 1) {
+      const h = sheet.rowHeights[String(r)] ?? DEFAULT_ROW_HEIGHT;
       const bottom = acc + h;
       if (bottom >= minY && acc <= maxY) {
-        if (first === sheet.rowCount) {
+        if (first > windowEnd) {
           first = r;
           beforePx = acc;
         }
         last = r;
-      } else if (first !== sheet.rowCount && acc > maxY) {
+      } else if (first <= windowEnd && acc > maxY) {
         afterPx += h;
       }
       acc = bottom;
     }
 
-    if (first === sheet.rowCount) {
+    if (first > windowEnd) {
       return {
-        startRow: startIdx,
-        endRow: Math.min(sheet.rowCount - 1, startIdx + 35),
+        startRow: windowStart,
+        endRow: Math.min(windowEnd, windowStart + 35),
         topSpacerPx: 0,
         bottomSpacerPx: Math.max(0, acc - 35 * DEFAULT_ROW_HEIGHT),
       };
     }
 
     return { startRow: first, endRow: last, topSpacerPx: beforePx, bottomSpacerPx: afterPx };
-  }, [sheet.frozenRows, sheet.rowCount, rowHeights, scrollTop, viewportHeight, zoom]);
+  }, [windowStart, windowEnd, hasCustomRowHeights, sheet.rowHeights, scrollTop, viewportHeight, zoom]);
+
+  useEffect(() => {
+    if (onVisibleRowsChange && endRow >= startRow) {
+      onVisibleRowsChange(startRow, endRow);
+    }
+  }, [startRow, endRow, onVisibleRowsChange]);
 
   function startColResize(col: number, startX: number) {
     const startW = colWidths[col] ?? DEFAULT_COL_WIDTH;
@@ -206,7 +247,7 @@ export function SheetGrid({
   }
 
   function startRowResize(row: number, startY: number) {
-    const startH = rowHeights[row] ?? DEFAULT_ROW_HEIGHT;
+    const startH = getRowHeight(row);
     function onMove(ev: MouseEvent) {
       const next = Math.max(20, Math.min(240, Math.round(startH + (ev.clientY - startY) / zoom)));
       onResizeRow(row, next);
@@ -236,7 +277,7 @@ export function SheetGrid({
 
   function renderDataRow(r: number, isFrozenRow: boolean) {
     if (hiddenRowSet.has(r)) return null;
-    const h = rowHeights[r] ?? DEFAULT_ROW_HEIGHT;
+    const h = getRowHeight(r);
     const isRowSelected = r >= normSel.minRow && r <= normSel.maxRow;
     const stickyTop = isFrozenRow ? frozenRowTops[r] : undefined;
     const isLastFrozenRow = isFrozenRow && r === sheet.frozenRows - 1;
@@ -250,7 +291,7 @@ export function SheetGrid({
             position: "sticky",
             left: 0,
             top: stickyTop,
-            zIndex: isFrozenRow ? 5 : 3,
+            zIndex: isFrozenRow ? 7 : 5,
           }}
           onClick={(e) => {
             if (e.shiftKey) {
@@ -491,7 +532,7 @@ export function SheetGrid({
                     className={`df-col-header ${selected ? "is-highlighted" : ""} ${isLastFrozenCol ? "is-frozen-right" : ""}`}
                     style={{
                       left: isFrozenCol ? frozenColLefts[c] : undefined,
-                      zIndex: isFrozenCol ? 6 : 4,
+                      zIndex: isFrozenCol ? 8 : 6,
                     }}
                     onClick={(e) => {
                       if (e.shiftKey) {

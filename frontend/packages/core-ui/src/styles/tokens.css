@@ -17,6 +17,7 @@
   --df-text-muted: #5a6475;
   --df-accent: #1d5bd6;
   --df-accent-hover: #174ab3;
+  --df-accent-soft: #dfe8fb;
   --df-accent-contrast: #ffffff;
   --df-danger: #c62828;
 
@@ -39,6 +40,7 @@
   --df-text-muted: #9aa3b2;
   --df-accent: #4c82f7;
   --df-accent-hover: #3b72eb;
+  --df-accent-soft: #28354d;
   --df-accent-contrast: #ffffff;
   --df-danger: #ef5350;
 
@@ -60,6 +62,7 @@
     --df-text-muted: #9aa3b2;
     --df-accent: #4c82f7;
     --df-accent-hover: #3b72eb;
+    --df-accent-soft: #28354d;
     --df-accent-contrast: #ffffff;
     --df-danger: #ef5350;
 
@@ -266,4 +269,23 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 10px;
+}
+
+.df-theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: transparent;
+  color: var(--df-text-muted);
+  cursor: pointer;
+}
+
+.df-theme-toggle-btn:hover {
+  background: var(--df-surface-subtle);
+  color: var(--df-text);
 }

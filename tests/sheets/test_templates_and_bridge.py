@@ -62,3 +62,49 @@ def test_sheets_bridge_open_file_in_window_and_rollback(tmp_path: Path, monkeypa
     assert ok_res["ok"] is True
     assert ok_res["file_path"] == str(xlsx_path)
     assert ok_res["workbook"]["sheets"][0]["cells"]["0,0"]["raw"] == "Total"
+
+
+def test_sheets_bridge_unsaved_close_confirmation(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    class DummyEvents:
+        class _Sig:
+            def __init__(self) -> None:
+                self.handlers = []
+
+            def __iadd__(self, fn):
+                self.handlers.append(fn)
+                return self
+
+        def __init__(self) -> None:
+            self.closing = self._Sig()
+
+    class DummyWindow:
+        def __init__(self, answer: bool) -> None:
+            self.events = DummyEvents()
+            self.title = ""
+            self.prompts = 0
+            self.answer = answer
+
+        def set_title(self, title: str) -> None:
+            self.title = title
+
+        def create_confirmation_dialog(self, title: str, message: str) -> bool:
+            self.prompts += 1
+            return self.answer
+
+    bridge = SheetsBridge()
+    win_keep = DummyWindow(answer=False)
+    bridge.attach_window(win_keep)
+
+    assert bridge._on_window_closing() is True
+    assert win_keep.prompts == 0
+
+    bridge.set_dirty(True)
+    assert bridge._on_window_closing() is False
+    assert win_keep.prompts == 1
+
+    win_close = DummyWindow(answer=True)
+    bridge.attach_window(win_close)
+    assert bridge._on_window_closing() is True
+    assert win_close.prompts == 1

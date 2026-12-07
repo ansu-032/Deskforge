@@ -43,23 +43,41 @@ declare global {
 }
 
 export function isDesktopHost(): boolean {
-  return Boolean(window.pywebview?.api);
+  return Boolean(
+    window.pywebview?.api && typeof window.pywebview.api.get_config === "function",
+  );
 }
 
-export async function waitForDesktopApi(timeoutMs = 3000): Promise<PywebviewApi | null> {
-  if (window.pywebview?.api) {
+export async function waitForDesktopApi(timeoutMs = 8000): Promise<PywebviewApi | null> {
+  if (isDesktopHost() && window.pywebview?.api) {
     return window.pywebview.api;
   }
 
   return new Promise((resolve) => {
+    let settled = false;
     const start = Date.now();
+
+    function finish(api: PywebviewApi | null) {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("pywebviewready", onReady);
+      resolve(api);
+    }
+
+    function onReady() {
+      if (isDesktopHost() && window.pywebview?.api) {
+        finish(window.pywebview.api);
+      }
+    }
+
+    window.addEventListener("pywebviewready", onReady);
+
     const timer = window.setInterval(() => {
-      if (window.pywebview?.api) {
-        window.clearInterval(timer);
-        resolve(window.pywebview.api);
+      if (isDesktopHost() && window.pywebview?.api) {
+        finish(window.pywebview.api);
       } else if (Date.now() - start >= timeoutMs) {
-        window.clearInterval(timer);
-        resolve(null);
+        finish(null);
       }
     }, 25);
   });

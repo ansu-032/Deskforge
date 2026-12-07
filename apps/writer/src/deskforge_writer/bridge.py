@@ -8,7 +8,7 @@ import mimetypes
 from pathlib import Path
 from typing import Any
 
-from deskforge_core.window import CoreBridge
+from deskforge_core.window import CoreBridge, confirm_discard_unsaved_changes
 from deskforge_writer.docx_io import empty_document, read_docx, read_plain_text_doc, write_docx
 from deskforge_writer.pdf_export import export_webview_to_pdf
 from deskforge_writer.recovery import RecoveryStore
@@ -49,13 +49,8 @@ class WriterBridge(CoreBridge):
             window.events.closing += self._on_window_closing
 
     def _on_window_closing(self) -> bool:
-        if self._is_dirty and self._window is not None:
-            should_close = self._window.create_confirmation_dialog(
-                "Unsaved changes",
-                "This document has unsaved changes. Close anyway and discard your edits?",
-            )
-            if not should_close:
-                return False
+        if self._is_dirty and not confirm_discard_unsaved_changes(self._window, "document"):
+            return False
         self._recovery.clear_draft(self._recovery_key)
         return True
 

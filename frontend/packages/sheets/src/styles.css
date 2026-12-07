@@ -381,6 +381,56 @@ body,
   display: flex;
   flex-direction: column;
   background: var(--df-bg);
+  position: relative;
+}
+
+.df-loader-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.df-loader-card {
+  width: min(440px, 100%);
+  background: var(--df-surface);
+  border: 1px solid var(--df-border-strong);
+  border-radius: var(--df-radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-loader-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--df-text);
+}
+
+.df-loader-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--df-surface-2, rgba(148, 163, 184, 0.2));
+  overflow: hidden;
+}
+
+.df-loader-bar-fill {
+  height: 100%;
+  background: var(--df-accent);
+  border-radius: 999px;
+  transition: width 120ms ease-out;
 }
 
 .df-sheet-viewport {
@@ -416,18 +466,22 @@ body,
   position: sticky;
   top: 0;
   left: 0;
-  z-index: 8;
+  z-index: 10;
   cursor: pointer;
 }
 
 .df-col-header {
   position: sticky;
   top: 0;
+  z-index: 6;
   text-align: center;
   cursor: pointer;
 }
 
 .df-row-header {
+  position: sticky;
+  left: 0;
+  z-index: 5;
   text-align: center;
   cursor: pointer;
 }
@@ -480,7 +534,7 @@ body,
 .df-grid-cell.is-anchor {
   outline: 2px solid var(--df-accent);
   outline-offset: -2px;
-  z-index: 3;
+  z-index: 1;
 }
 
 .df-grid-cell.is-fill-preview {
@@ -1057,4 +1111,39 @@ body,
 
 .df-cf-rule-desc {
   flex: 1;
+}
+
+.df-row-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--df-border);
+}
+
+.df-row-pager-label {
+  font-size: 11px;
+  color: var(--df-text-muted);
+  white-space: nowrap;
+}
+
+.df-goto-row-form {
+  display: inline-flex;
+  align-items: center;
+}
+
+.df-goto-row-input {
+  width: 82px;
+  padding: 1px 6px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-bg);
+  color: var(--df-text);
+  font-family: var(--df-font-mono);
+  font-size: 11px;
+}
+
+.df-goto-row-input:focus {
+  outline: 1px solid var(--df-accent);
+  border-color: var(--df-accent);
 }
