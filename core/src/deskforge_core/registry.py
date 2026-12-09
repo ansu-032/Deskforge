@@ -43,7 +43,7 @@ KNOWN_APPS: tuple[AppManifest, ...] = (
     AppManifest(
         app_id="writer",
         name="Deskforge Writer",
-        description="Create and edit documents (.docx, .txt, .md, PDF export)",
+        description="Word documents, letters, resumes, and reports (.docx, .txt, .md, PDF)",
         extensions=(".docx", ".txt", ".md"),
         package_name="deskforge_writer",
         entry_module="deskforge_writer.main",
@@ -51,7 +51,7 @@ KNOWN_APPS: tuple[AppManifest, ...] = (
     AppManifest(
         app_id="sheets",
         name="Deskforge Sheets",
-        description="Spreadsheets, formulas, and charts (.xlsx, .csv)",
+        description="Excel & CSV spreadsheets with formulas, filters, and charts (.xlsx, .csv, PDF)",
         extensions=(".xlsx", ".csv"),
         package_name="deskforge_sheets",
         entry_module="deskforge_sheets.main",
@@ -59,7 +59,7 @@ KNOWN_APPS: tuple[AppManifest, ...] = (
     AppManifest(
         app_id="slides",
         name="Deskforge Slides",
-        description="Presentations and slide shows (.pptx, PDF export)",
+        description="PowerPoint presentations, themes, and presenter mode (.pptx, PDF)",
         extensions=(".pptx",),
         package_name="deskforge_slides",
         entry_module="deskforge_slides.main",

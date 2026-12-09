@@ -4,6 +4,7 @@ export interface SlideThemePreset {
   id: string;
   name: string;
   background: string;
+  backgroundGradient?: string;
   titleColor: string;
   bodyColor: string;
   shapeFill: string;
@@ -39,6 +40,19 @@ export const SLIDE_THEMES: SlideThemePreset[] = [
     footerColor: "#94a3b8",
   },
   {
+    id: "midnight-gradient",
+    name: "Midnight Gradient",
+    background: "#0f172a",
+    backgroundGradient: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)",
+    titleColor: "#f8fafc",
+    bodyColor: "#dbeafe",
+    shapeFill: "#1e293b",
+    shapeStroke: "#60a5fa",
+    tableHeaderFill: "#1e3a8a",
+    tableBodyFill: "#0f172a",
+    footerColor: "#93c5fd",
+  },
+  {
     id: "corporate-blue",
     name: "Corporate Blue",
     background: "#eff6ff",
@@ -51,6 +65,32 @@ export const SLIDE_THEMES: SlideThemePreset[] = [
     footerColor: "#3b82f6",
   },
   {
+    id: "teal-horizon",
+    name: "Ocean Teal",
+    background: "#f0fdfa",
+    backgroundGradient: "linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)",
+    titleColor: "#134e4a",
+    bodyColor: "#1e293b",
+    shapeFill: "#ffffff",
+    shapeStroke: "#0d9488",
+    tableHeaderFill: "#99f6e4",
+    tableBodyFill: "#ffffff",
+    footerColor: "#0f766e",
+  },
+  {
+    id: "royal-indigo",
+    name: "Royal Indigo",
+    background: "#1e1b4b",
+    backgroundGradient: "linear-gradient(135deg, #1e1b4b 0%, #3730a3 100%)",
+    titleColor: "#eef2ff",
+    bodyColor: "#c7d2fe",
+    shapeFill: "#312e81",
+    shapeStroke: "#818cf8",
+    tableHeaderFill: "#3730a3",
+    tableBodyFill: "#1e1b4b",
+    footerColor: "#a5b4fc",
+  },
+  {
     id: "warm-editorial",
     name: "Warm Minimal",
     background: "#faf7f2",
@@ -61,6 +101,19 @@ export const SLIDE_THEMES: SlideThemePreset[] = [
     tableHeaderFill: "#e7e5e4",
     tableBodyFill: "#ffffff",
     footerColor: "#78716c",
+  },
+  {
+    id: "sunset-terracotta",
+    name: "Sunset Amber",
+    background: "#fff7ed",
+    backgroundGradient: "linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)",
+    titleColor: "#7c2d12",
+    bodyColor: "#431407",
+    shapeFill: "#ffffff",
+    shapeStroke: "#ea580c",
+    tableHeaderFill: "#fed7aa",
+    tableBodyFill: "#ffffff",
+    footerColor: "#c2410c",
   },
   {
     id: "emerald-night",
@@ -80,6 +133,7 @@ export function applyThemeToSlide(slide: SlideData, theme: SlideThemePreset): Sl
   return {
     ...slide,
     background: theme.background,
+    backgroundGradient: theme.backgroundGradient,
     elements: slide.elements.map((el) => {
       if (el.type === "text") {
         const isTitle = el.fontSize >= 24 || el.bold;

@@ -2,11 +2,11 @@
 Version=1.0
 Type=Application
 Name=Deskforge
-Comment=Open local documents, spreadsheets, and presentations offline
+Comment=Free offline Microsoft Office suite for Word, Excel, and PowerPoint files
 Exec=deskforge %u
 Icon=${SNAP}/meta/gui/deskforge.svg
 Terminal=false
 Categories=Office;
-Keywords=deskforge;office;word;excel;powerpoint;docs;sheets;slides;docx;xlsx;pptx;
+Keywords=deskforge;office;microsoft office;libreoffice;word;excel;powerpoint;docs;sheets;slides;docx;xlsx;csv;pptx;pdf;resume;invoice;budget;
 StartupNotify=true
 StartupWMClass=deskforge-home

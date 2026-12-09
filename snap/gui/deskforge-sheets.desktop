@@ -2,12 +2,12 @@
 Version=1.0
 Type=Application
 Name=Deskforge Sheets
-Comment=Edit spreadsheets and formulas offline (.xlsx, .csv, and PDF)
+Comment=Free offline Excel & CSV spreadsheet app with formulas and charts (.xlsx, .csv, PDF)
 Exec=deskforge.deskforge-sheets %f
 Icon=${SNAP}/meta/gui/deskforge-sheets.svg
 Terminal=false
 Categories=Office;Spreadsheet;
-Keywords=excel;sheets;xlsx;csv;spreadsheet;workbook;formulas;charts;office;pdf;
+Keywords=excel;microsoft excel;sheets;xlsx;csv;spreadsheet;workbook;formulas;charts;budget;invoice;payroll;office;pdf;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;
 StartupNotify=true
 StartupWMClass=deskforge-sheets

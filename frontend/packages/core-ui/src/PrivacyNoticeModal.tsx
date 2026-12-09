@@ -19,7 +19,7 @@ export function PrivacyNoticeModal({
     <div className="df-core-modal-backdrop" role="dialog" aria-modal="true" aria-label="Offline Privacy Notice">
       <div className="df-core-modal">
         <div className="df-core-modal-header">
-          <h2 className="df-core-modal-title">Welcome to Deskforge — 100% Local &amp; Private</h2>
+          <h2 className="df-core-modal-title">Welcome to Deskforge - 100% Local &amp; Private</h2>
         </div>
 
         <div className="df-core-modal-body">
@@ -29,7 +29,7 @@ export function PrivacyNoticeModal({
           <ul className="df-core-list">
             <li>
               <strong>Your data stays on this system only:</strong> Documents, spreadsheets, crash-recovery
-              drafts, and settings are stored strictly on your computer — never uploaded to any cloud.
+              drafts, and settings are stored strictly on your computer - never uploaded to any cloud.
             </li>
             <li>
               <strong>No account or tracking:</strong> No sign-in, telemetry, or external file syncing.
@@ -46,7 +46,7 @@ export function PrivacyNoticeModal({
               checked={checkUpdates}
               onChange={(e) => setCheckUpdates(e.target.checked)}
             />
-            <span>Notify me when a new Deskforge release is available (only checks public GitHub version tags)</span>
+            <span>Notify me when a new Deskforge release is available. </span>
           </label>
         </div>
 
@@ -56,7 +56,7 @@ export function PrivacyNoticeModal({
             className="df-core-btn df-core-btn-primary"
             onClick={() => onConfirm(checkUpdates)}
           >
-            Got it, Start Working Offline
+            Got it
           </button>
         </div>
       </div>

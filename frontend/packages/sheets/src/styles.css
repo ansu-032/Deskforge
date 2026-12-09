@@ -165,7 +165,9 @@ body,
 }
 
 .df-template-menu {
-  min-width: 220px;
+  min-width: 260px;
+  max-height: min(440px, 70vh);
+  overflow-y: auto;
 }
 
 .df-dropdown-option {
@@ -1146,4 +1148,104 @@ body,
 .df-goto-row-input:focus {
   outline: 1px solid var(--df-accent);
   border-color: var(--df-accent);
+}
+
+.df-large-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--df-surface-subtle);
+  border-top: 1px solid var(--df-border);
+  border-bottom: 1px solid var(--df-border);
+}
+
+.df-large-select,
+.df-large-input {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  color: var(--df-text);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.df-large-input {
+  min-width: 210px;
+  flex: 0 1 280px;
+}
+
+.df-large-sort-group {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.df-large-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--df-accent);
+}
+
+.df-chart-editor-modal {
+  width: min(820px, 94vw);
+}
+
+.df-chart-editor-grid {
+  display: grid;
+  grid-template-columns: 1fr 390px;
+  gap: 16px;
+  padding: 14px;
+}
+
+.df-chart-editor-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-chart-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.df-chart-range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.df-chart-pickers-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.df-chart-editor-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-md);
+  background: var(--df-surface-subtle);
+}
+
+.df-chart-preview-title {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.df-modal-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-top: 1px solid var(--df-border);
 }

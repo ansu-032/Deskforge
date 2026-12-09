@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deskforge-core"
-version = "1.0.1"
+version = "1.1.0"
 description = "Shared core runtime, local storage, app registry, and desktop bridge for Deskforge"
 requires-python = ">=3.11"
 dependencies = [

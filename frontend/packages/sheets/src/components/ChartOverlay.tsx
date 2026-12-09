@@ -1,16 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { cellKey, parseCellRef } from "../engine/address";
 import { coerceNumeric, formatDisplayValue } from "../engine/format";
 import type { ChartConfig, ChartType, SheetData } from "../types";
 
-const CHART_PALETTE = ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2"];
+export const CHART_PALETTE = ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2"];
 
-interface ParsedChartSeries {
+export interface ParsedChartSeries {
   categories: string[];
   series: Array<{ name: string; values: number[] }>;
 }
 
-function extractChartSeries(sheet: SheetData, rangeText: string): ParsedChartSeries {
+export function extractChartSeries(sheet: SheetData, rangeText: string): ParsedChartSeries {
   const parts = rangeText.split(":");
   if (parts.length !== 2) return { categories: [], series: [] };
   const start = parseCellRef(parts[0]);
@@ -62,22 +62,21 @@ function describeArcSlice(cx: number, cy: number, radius: number, startAngle: nu
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 0 ${end.x} ${end.y} Z`;
 }
 
-interface ChartCardProps {
+export function ChartSvgPreview({
+  chart,
+  sheet,
+  width,
+  height,
+}: {
   chart: ChartConfig;
   sheet: SheetData;
-  onUpdate: (next: ChartConfig) => void;
-  onDelete: (id: string) => void;
-}
-
-function ChartCard({ chart, sheet, onUpdate, onDelete }: ChartCardProps) {
-  const [editing, setEditing] = useState(false);
-  const [titleInput, setTitleInput] = useState(chart.title);
-  const [rangeInput, setRangeInput] = useState(chart.dataRange);
-
+  width: number;
+  height: number;
+}) {
   const parsed = useMemo(() => extractChartSeries(sheet, chart.dataRange), [sheet, chart.dataRange]);
 
-  const svgW = Math.max(260, chart.width - 20);
-  const svgH = Math.max(150, chart.height - 62);
+  const svgW = Math.max(220, width);
+  const svgH = Math.max(140, height);
   const padL = 42;
   const padR = 14;
   const padT = 14;
@@ -91,124 +90,18 @@ function ChartCard({ chart, sheet, onUpdate, onDelete }: ChartCardProps) {
   const span = Math.max(1e-6, maxVal - minVal);
   const zeroY = padT + ((maxVal - 0) / span) * plotH;
 
-  function startDrag(startX: number, startY: number) {
-    const origX = chart.x;
-    const origY = chart.y;
-    function onMove(ev: MouseEvent) {
-      onUpdate({
-        ...chart,
-        x: Math.max(12, origX + ev.clientX - startX),
-        y: Math.max(12, origY + ev.clientY - startY),
-      });
-    }
-    function onUp() {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    }
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  }
-
-  function startResize(startX: number, startY: number) {
-    const origW = chart.width;
-    const origH = chart.height;
-    function onMove(ev: MouseEvent) {
-      onUpdate({
-        ...chart,
-        width: Math.max(280, Math.min(840, origW + ev.clientX - startX)),
-        height: Math.max(200, Math.min(620, origH + ev.clientY - startY)),
-      });
-    }
-    function onUp() {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    }
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+  if (parsed.categories.length === 0 || parsed.series.length === 0) {
+    return (
+      <div className="df-chart-empty">
+        Select at least 2 rows of numeric data ({chart.dataRange})
+      </div>
+    );
   }
 
   return (
-    <div
-      className="df-chart-card"
-      style={{ left: chart.x, top: chart.y, width: chart.width, height: chart.height }}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      <div
-        className="df-chart-header"
-        onMouseDown={(e) => startDrag(e.clientX, e.clientY)}
-      >
-        <span className="df-chart-title">{chart.title}</span>
-        <div className="df-chart-actions" onMouseDown={(e) => e.stopPropagation()}>
-          {(["bar", "line", "pie"] as ChartType[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`df-chart-mini-btn ${chart.type === t ? "is-active" : ""}`}
-              onClick={() => onUpdate({ ...chart, type: t })}
-            >
-              {t.charAt(0).toUpperCase() + t.slice(1)}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="df-chart-mini-btn"
-            title="Edit title or range"
-            onClick={() => {
-              setTitleInput(chart.title);
-              setRangeInput(chart.dataRange);
-              setEditing((p) => !p);
-            }}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="df-chart-mini-btn df-sheet-mini-danger"
-            title="Delete chart"
-            onClick={() => onDelete(chart.id)}
-          >
-            ×
-          </button>
-        </div>
-      </div>
-
-      {editing && (
-        <div className="df-chart-edit-row">
-          <input
-            type="text"
-            className="df-chart-edit-input"
-            placeholder="Title"
-            value={titleInput}
-            onChange={(e) => setTitleInput(e.target.value)}
-          />
-          <input
-            type="text"
-            className="df-chart-edit-input df-chart-edit-range"
-            placeholder="A1:C5"
-            value={rangeInput}
-            onChange={(e) => setRangeInput(e.target.value.toUpperCase())}
-          />
-          <button
-            type="button"
-            className="df-tool-btn df-tool-btn-primary"
-            onClick={() => {
-              onUpdate({
-                ...chart,
-                title: titleInput.trim() || "Chart",
-                dataRange: rangeInput.trim() || chart.dataRange,
-              });
-              setEditing(false);
-            }}
-          >
-            Apply
-          </button>
-        </div>
-      )}
-
+    <>
       <div className="df-chart-body">
-        {parsed.categories.length === 0 || parsed.series.length === 0 ? (
-          <div className="df-chart-empty">Select at least 2 rows of numeric data ({chart.dataRange})</div>
-        ) : chart.type === "pie" ? (
+        {chart.type === "pie" ? (
           <svg width={svgW} height={svgH} className="df-chart-svg">
             {(() => {
               const vals = parsed.series[0].values.map((v) => Math.max(0, v));
@@ -363,6 +256,101 @@ function ChartCard({ chart, sheet, onUpdate, onDelete }: ChartCardProps) {
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+interface ChartCardProps {
+  chart: ChartConfig;
+  sheet: SheetData;
+  onUpdate: (next: ChartConfig) => void;
+  onEdit: (chart: ChartConfig) => void;
+  onDelete: (id: string) => void;
+}
+
+function ChartCard({ chart, sheet, onUpdate, onEdit, onDelete }: ChartCardProps) {
+  const svgW = Math.max(260, chart.width - 20);
+  const svgH = Math.max(150, chart.height - 62);
+
+  function startDrag(startX: number, startY: number) {
+    const origX = chart.x;
+    const origY = chart.y;
+    function onMove(ev: MouseEvent) {
+      onUpdate({
+        ...chart,
+        x: Math.max(12, origX + ev.clientX - startX),
+        y: Math.max(12, origY + ev.clientY - startY),
+      });
+    }
+    function onUp() {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  function startResize(startX: number, startY: number) {
+    const origW = chart.width;
+    const origH = chart.height;
+    function onMove(ev: MouseEvent) {
+      onUpdate({
+        ...chart,
+        width: Math.max(280, Math.min(840, origW + ev.clientX - startX)),
+        height: Math.max(200, Math.min(620, origH + ev.clientY - startY)),
+      });
+    }
+    function onUp() {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  return (
+    <div
+      className="df-chart-card"
+      style={{ left: chart.x, top: chart.y, width: chart.width, height: chart.height }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onEdit(chart);
+      }}
+    >
+      <div className="df-chart-header" onMouseDown={(e) => startDrag(e.clientX, e.clientY)}>
+        <span className="df-chart-title">{chart.title}</span>
+        <div className="df-chart-actions" onMouseDown={(e) => e.stopPropagation()}>
+          {(["bar", "line", "pie"] as ChartType[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={`df-chart-mini-btn ${chart.type === t ? "is-active" : ""}`}
+              onClick={() => onUpdate({ ...chart, type: t })}
+            >
+              {t.charAt(0).toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="df-chart-mini-btn"
+            title="Open visual chart editor"
+            onClick={() => onEdit(chart)}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="df-chart-mini-btn df-sheet-mini-danger"
+            title="Delete chart"
+            onClick={() => onDelete(chart.id)}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+
+      <ChartSvgPreview chart={chart} sheet={sheet} width={svgW} height={svgH} />
 
       <div
         className="df-chart-resize-handle"
@@ -379,10 +367,11 @@ function ChartCard({ chart, sheet, onUpdate, onDelete }: ChartCardProps) {
 interface ChartOverlayProps {
   sheet: SheetData;
   onUpdateChart: (chart: ChartConfig) => void;
+  onEditChart: (chart: ChartConfig) => void;
   onDeleteChart: (id: string) => void;
 }
 
-export function ChartOverlay({ sheet, onUpdateChart, onDeleteChart }: ChartOverlayProps) {
+export function ChartOverlay({ sheet, onUpdateChart, onEditChart, onDeleteChart }: ChartOverlayProps) {
   const charts = sheet.charts ?? [];
   if (charts.length === 0) return null;
 
@@ -394,6 +383,7 @@ export function ChartOverlay({ sheet, onUpdateChart, onDeleteChart }: ChartOverl
           chart={chart}
           sheet={sheet}
           onUpdate={onUpdateChart}
+          onEdit={onEditChart}
           onDelete={onDeleteChart}
         />
       ))}

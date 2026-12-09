@@ -215,6 +215,27 @@ class SheetsBridge(CoreBridge):
             return []
         return self._large_store.find_matches(int(sheet_idx), query)
 
+    def apply_large_view(
+        self,
+        sheet_idx: int,
+        query: str = "",
+        filter_col: int | None = None,
+        sort_col: int | None = None,
+        sort_asc: bool = True,
+    ) -> dict[str, Any]:
+        """Filter or sort a 1M+ row sheet in SQLite and return refreshed initial cells."""
+        if self._large_store is None:
+            return {"ok": False}
+        col_filter = int(filter_col) if filter_col is not None else None
+        col_sort = int(sort_col) if sort_col is not None else None
+        return self._large_store.apply_view_query(
+            int(sheet_idx),
+            query=query,
+            filter_col=col_filter,
+            sort_col=col_sort,
+            sort_asc=bool(sort_asc),
+        )
+
     def set_dirty(self, dirty: bool) -> bool:
         self._is_dirty = bool(dirty)
         self._sync_window_title()

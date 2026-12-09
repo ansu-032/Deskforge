@@ -6,10 +6,23 @@ from deskforge_sheets.bridge import SheetsBridge
 from deskforge_sheets.templates import get_template_workbook, list_templates
 
 
-def test_sheets_templates_catalog_and_workbooks() -> None:
+def test_sheets_templates_catalog_and_workbooks(tmp_path: Path) -> None:
+    from deskforge_sheets.xlsx_io import read_xlsx, write_xlsx
+
     catalog = list_templates()
     ids = [item["id"] for item in catalog]
-    assert ids == ["blank", "budget", "tracker"]
+    assert ids == [
+        "blank",
+        "budget",
+        "tracker",
+        "invoice",
+        "sales_dashboard",
+        "inventory",
+        "gradebook",
+        "project_timeline",
+        "payroll",
+        "emi_loan",
+    ]
 
     for tpl_id in ids:
         wb = get_template_workbook(tpl_id)
@@ -17,6 +30,15 @@ def test_sheets_templates_catalog_and_workbooks() -> None:
         assert len(wb["sheets"]) >= 1
         assert wb["sheets"][0]["rowCount"] >= 100
         assert wb["sheets"][0]["colCount"] >= 26
+
+        # Every built-in Excel template must export cleanly to .xlsx and re-open
+        out_path = tmp_path / f"{tpl_id}.xlsx"
+        write_xlsx(wb, out_path)
+        reloaded = read_xlsx(out_path)
+        assert len(reloaded["sheets"]) == len(wb["sheets"])
+
+    assert len(get_template_workbook("budget")["sheets"]) == 2
+    assert len(get_template_workbook("sales_dashboard")["sheets"]) == 2
 
 
 def test_sheets_bridge_template_csv_and_recovery(tmp_path: Path, monkeypatch) -> None:

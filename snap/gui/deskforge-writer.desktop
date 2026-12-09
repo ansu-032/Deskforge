@@ -2,12 +2,12 @@
 Version=1.0
 Type=Application
 Name=Deskforge Writer
-Comment=Create and edit documents offline (.docx, .txt, .md, and PDF)
+Comment=Free offline Word processor & document editor (.docx, .txt, .md, PDF)
 Exec=deskforge.deskforge-writer %f
 Icon=${SNAP}/meta/gui/deskforge-writer.svg
 Terminal=false
 Categories=Office;WordProcessor;
-Keywords=word;docs;docx;writer;document;editor;office;markdown;pdf;text;
+Keywords=word;microsoft word;docs;docx;writer;document;editor;office;resume;letter;invoice;report;markdown;pdf;text;
 MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/plain;text/markdown;
 StartupNotify=true
 StartupWMClass=deskforge-writer
