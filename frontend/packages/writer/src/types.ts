@@ -19,6 +19,13 @@ export interface HeaderFooterConfig {
   showPageNumber: boolean;
 }
 
+export interface DocDefaults {
+  fontFamily?: string;
+  fontSizePt?: number;
+  lineHeight?: number;
+  spaceAfterPt?: number;
+}
+
 export interface RecoveryDraft {
   key: string;
   file_path: string | null;
@@ -27,6 +34,7 @@ export interface RecoveryDraft {
   doc: JSONContent & {
     pageSetup?: PageSetup;
     headerFooter?: HeaderFooterConfig;
+    docDefaults?: DocDefaults;
   };
 }
 
@@ -38,6 +46,7 @@ export interface LoadDocumentResult {
   doc: JSONContent & {
     pageSetup?: PageSetup;
     headerFooter?: HeaderFooterConfig;
+    docDefaults?: DocDefaults;
   };
   recovery_draft?: RecoveryDraft | null;
 }

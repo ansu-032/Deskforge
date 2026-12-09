@@ -174,6 +174,69 @@ def default_header_footer() -> dict[str, Any]:
     }
 
 
+def default_doc_defaults() -> dict[str, Any]:
+    """Return Word-aligned baseline typography and paragraph spacing defaults."""
+    return {
+        "fontFamily": "",
+        "fontSizePt": 11.0,
+        "lineHeight": 1.2,
+        "spaceAfterPt": 6.0,
+    }
+
+
+def _extract_doc_defaults(doc: Any) -> dict[str, Any]:
+    """Read baseline font, size, line-height, and spacing from docDefaults then Normal style."""
+    defaults = default_doc_defaults()
+    try:
+        doc_defaults = doc.styles._element.find(qn("w:docDefaults"))
+        if doc_defaults is not None:
+            rpr_def = doc_defaults.find(f"{qn('w:rPrDefault')}/{qn('w:rPr')}")
+            if rpr_def is not None:
+                rfonts = rpr_def.find(qn("w:rFonts"))
+                if rfonts is not None:
+                    fname = rfonts.get(qn("w:ascii")) or rfonts.get(qn("w:hAnsi"))
+                    if fname:
+                        defaults["fontFamily"] = fname
+                sz = rpr_def.find(qn("w:sz"))
+                if sz is not None and sz.get(qn("w:val")):
+                    try:
+                        defaults["fontSizePt"] = round(int(sz.get(qn("w:val"))) / 2.0, 1)
+                    except ValueError:
+                        pass
+            ppr_def = doc_defaults.find(f"{qn('w:pPrDefault')}/{qn('w:pPr')}")
+            if ppr_def is not None:
+                spacing = ppr_def.find(qn("w:spacing"))
+                if spacing is not None:
+                    line_val = spacing.get(qn("w:line"))
+                    line_rule = spacing.get(qn("w:lineRule")) or "auto"
+                    if line_val and line_val.isdigit() and line_rule == "auto":
+                        defaults["lineHeight"] = round(max(0.9, min(3.5, int(line_val) / 240.0)), 2)
+                    after_val = spacing.get(qn("w:after"))
+                    if after_val and after_val.isdigit():
+                        defaults["spaceAfterPt"] = round(max(0.0, min(60.0, int(after_val) / 20.0)), 1)
+    except Exception:
+        pass
+    try:
+        normal = doc.styles["Normal"]
+        if normal is not None:
+            if normal.font and normal.font.name:
+                defaults["fontFamily"] = str(normal.font.name)
+            if normal.font and normal.font.size is not None:
+                defaults["fontSizePt"] = round(float(normal.font.size.pt), 1)
+            nfmt = normal.paragraph_format
+            if isinstance(nfmt.line_spacing, (int, float)) and not isinstance(nfmt.line_spacing, Length):
+                if 0.8 <= float(nfmt.line_spacing) <= 3.5:
+                    defaults["lineHeight"] = round(float(nfmt.line_spacing), 2)
+            elif isinstance(nfmt.line_spacing, Length):
+                base_pt = float(defaults["fontSizePt"]) or 11.0
+                defaults["lineHeight"] = round(max(0.9, min(3.5, float(nfmt.line_spacing.pt) / base_pt)), 2)
+            if nfmt.space_after is not None:
+                defaults["spaceAfterPt"] = round(max(0.0, min(60.0, float(nfmt.space_after.pt))), 1)
+    except Exception:
+        pass
+    return defaults
+
+
 def empty_document() -> dict[str, Any]:
     """Return a clean empty ProseMirror/TipTap document."""
     return {
@@ -181,6 +244,7 @@ def empty_document() -> dict[str, Any]:
         "content": [{"type": "paragraph"}],
         "pageSetup": default_page_setup(),
         "headerFooter": default_header_footer(),
+        "docDefaults": default_doc_defaults(),
     }
 
 
@@ -537,11 +601,21 @@ def _paragraph_attrs(paragraph: Paragraph) -> dict[str, Any]:
     if isinstance(line_spacing, (int, float)) and not isinstance(line_spacing, Length):
         if 0.5 <= float(line_spacing) <= 4.0:
             attrs["lineHeight"] = _format_line_height(float(line_spacing))
+    elif isinstance(line_spacing, Length):
+        base_pt = 11.0
+        for r in paragraph.runs:
+            if r.font.size is not None:
+                base_pt = float(r.font.size.pt)
+                break
+        ratio = max(0.8, min(3.5, float(line_spacing.pt) / max(6.0, base_pt)))
+        attrs["lineHeight"] = _format_line_height(ratio)
 
     if fmt.left_indent is not None and float(fmt.left_indent.pt) > 0.5:
         attrs["indentLeft"] = _format_indent_pt(float(fmt.left_indent.pt))
     if fmt.right_indent is not None and float(fmt.right_indent.pt) > 0.5:
         attrs["indentRight"] = _format_indent_pt(float(fmt.right_indent.pt))
+    if fmt.first_line_indent is not None and float(fmt.first_line_indent.pt) > 0.5:
+        attrs["indentFirstLine"] = _format_indent_pt(float(fmt.first_line_indent.pt))
     if fmt.space_before is not None:
         before_pt = float(fmt.space_before.pt)
         if 0.0 <= before_pt <= 120.0:
@@ -885,6 +959,7 @@ def read_docx(file_path: Path | str) -> dict[str, Any]:
         "content": blocks,
         "pageSetup": _read_page_setup(doc),
         "headerFooter": _read_header_footer(doc),
+        "docDefaults": _extract_doc_defaults(doc),
     }
 
 
@@ -974,6 +1049,9 @@ def _apply_paragraph_attrs(paragraph: Paragraph, attrs: dict[str, Any] | None) -
     right_pt = _parse_indent_pt(attrs.get("indentRight"))
     if right_pt is not None:
         paragraph.paragraph_format.right_indent = Pt(right_pt)
+    first_line_pt = _parse_indent_pt(attrs.get("indentFirstLine"))
+    if first_line_pt is not None:
+        paragraph.paragraph_format.first_line_indent = Pt(first_line_pt)
     before_pt = _parse_spacing_pt(attrs.get("spaceBefore"))
     if before_pt is not None:
         paragraph.paragraph_format.space_before = Pt(before_pt)
@@ -1495,6 +1573,20 @@ def write_docx(doc_json: dict[str, Any], target_path: Path | str) -> Path:
 
     doc = Document()
     if isinstance(doc_json, dict):
+        defaults = doc_json.get("docDefaults")
+        if isinstance(defaults, dict):
+            try:
+                normal = doc.styles["Normal"]
+                if isinstance(defaults.get("fontFamily"), str) and defaults["fontFamily"]:
+                    normal.font.name = defaults["fontFamily"]
+                if isinstance(defaults.get("fontSizePt"), (int, float)):
+                    normal.font.size = Pt(float(defaults["fontSizePt"]))
+                if isinstance(defaults.get("lineHeight"), (int, float)):
+                    normal.paragraph_format.line_spacing = float(defaults["lineHeight"])
+                if isinstance(defaults.get("spaceAfterPt"), (int, float)):
+                    normal.paragraph_format.space_after = Pt(float(defaults["spaceAfterPt"]))
+            except Exception:
+                pass
         _apply_page_setup(doc, doc_json.get("pageSetup"))
         _apply_header_footer(doc, doc_json.get("headerFooter"))
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
@@ -55,6 +55,7 @@ import {
   DEFAULT_PAGE_SETUP,
 } from "./utils/pageGeometry";
 import type {
+  DocDefaults,
   HeaderFooterConfig,
   LoadDocumentResult,
   PageSetup,
@@ -89,6 +90,7 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [pageSetup, setPageSetup] = useState<PageSetup>(DEFAULT_PAGE_SETUP);
   const [headerFooter, setHeaderFooter] = useState<HeaderFooterConfig>(DEFAULT_HEADER_FOOTER);
+  const [docDefaults, setDocDefaults] = useState<DocDefaults>({});
   const [pageSetupOpen, setPageSetupOpen] = useState<boolean>(false);
   const [headerFooterOpen, setHeaderFooterOpen] = useState<boolean>(false);
   const [wordCountOpen, setWordCountOpen] = useState<boolean>(false);
@@ -214,6 +216,9 @@ export function App() {
         if (loaded.doc.headerFooter) {
           setHeaderFooter(loaded.doc.headerFooter);
         }
+        if (loaded.doc.docDefaults) {
+          setDocDefaults(loaded.doc.docDefaults);
+        }
         if (loaded.recovery_draft) {
           setRecoveryDraft(loaded.recovery_draft);
         }
@@ -284,8 +289,9 @@ export function App() {
       ...editor.getJSON(),
       pageSetup,
       headerFooter,
+      docDefaults,
     };
-  }, [editor, pageSetup, headerFooter]);
+  }, [editor, pageSetup, headerFooter, docDefaults]);
 
   useEffect(() => {
     if (!api || !editor || !isDirty) return;
@@ -423,6 +429,7 @@ export function App() {
       setFileName(loaded.file_name);
       setPageSetup(loaded.doc.pageSetup ?? DEFAULT_PAGE_SETUP);
       setHeaderFooter(loaded.doc.headerFooter ?? DEFAULT_HEADER_FOOTER);
+      setDocDefaults(loaded.doc.docDefaults ?? {});
       setRecoveryDraft(loaded.recovery_draft ?? null);
 
       suppressUpdateRef.current = true;
@@ -461,7 +468,7 @@ export function App() {
     const chosen = await api.open_file_dialog([
       "Documents (*.docx;*.txt;*.md)",
       "Word Documents (*.docx)",
-      "Text & Markdown (*.txt;*.md)",
+      "Text and Markdown (*.txt;*.md)",
     ]);
     if (!chosen) return;
 
@@ -606,6 +613,9 @@ export function App() {
     }
     if (recoveryDraft.doc.headerFooter) {
       setHeaderFooter(recoveryDraft.doc.headerFooter);
+    }
+    if (recoveryDraft.doc.docDefaults) {
+      setDocDefaults(recoveryDraft.doc.docDefaults);
     }
     setStats(countStats(editor.getText()));
     markDirty();
@@ -768,7 +778,13 @@ export function App() {
             width: `min(${pageMetrics.widthPx}px, 100%)`,
             minHeight: `${pageCount * pageMetrics.minHeightPx + (pageCount - 1) * PAGE_GAP_PX}px`,
             zoom: pageZoom,
-          }}
+            ...(docDefaults.fontFamily ? { "--df-doc-font": `"${docDefaults.fontFamily}", var(--df-font-sans)` } : {}),
+            ...(docDefaults.fontSizePt ? { "--df-doc-size": `${docDefaults.fontSizePt}pt` } : {}),
+            ...(docDefaults.lineHeight ? { "--df-doc-line-height": String(docDefaults.lineHeight) } : {}),
+            ...(docDefaults.spaceAfterPt !== undefined
+              ? { "--df-doc-space-after": `${docDefaults.spaceAfterPt}pt` }
+              : {}),
+          } as CSSProperties}
           onClick={(event) => {
             if (!(event.ctrlKey || event.metaKey)) return;
             const anchor = (event.target as Element | null)?.closest("a.df-doc-link");

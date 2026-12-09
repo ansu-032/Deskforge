@@ -2,26 +2,27 @@ name: deskforge
 title: Deskforge
 version: "1.0.1"
 base: core24
-summary: "Offline Office Suite for Word Docs (.docx) & Excel (.xlsx, .csv)"
+summary: "Offline Office Suite: Word (.docx), Excel (.xlsx), PowerPoint (.pptx)"
 description: |
   Deskforge is a fast, 100% offline desktop office suite for Ubuntu and Linux —
-  a lightweight local alternative to Microsoft Word, Microsoft Excel, Google Docs,
-  and Google Sheets without cloud accounts, telemetry, or subscriptions.
+  a lightweight local alternative to Microsoft Word, Excel, PowerPoint, Google
+  Docs, Sheets, and Slides without cloud accounts, telemetry, or subscriptions.
 
-  Included standalone applications:
-  - Deskforge Sheets (Excel & CSV Spreadsheet Editor): Open, edit, and save
-    Microsoft Excel (.xlsx), CSV (.csv), and PDF files cleanly — including large
-    1M+ row spreadsheets and datasets. Supports formulas (SUM, AVERAGE, IF,
-    VLOOKUP), bar/line/pie charts, conditional formatting, borders, auto-filter,
-    freeze panes, cell merging, sorting, find & replace, and starter templates.
-  - Deskforge Writer (Word Document & Markdown Editor): Create and edit
-    Microsoft Word (.docx), plain text (.txt), Markdown (.md), and PDF documents.
-    Features multi-page layout, headers & footers, tables with cell merge &
-    shading, image cropping/filters, spellcheck, AutoCorrect, paragraph & line
-    spacing, checklists, and starter templates.
+  Included applications:
+  - Deskforge Home: Unified local launcher hub for recent files and starter
+    templates across Writer, Sheets, and Slides.
+  - Deskforge Writer (Word & Markdown Editor): Multi-page .docx, .txt, .md, and
+    PDF documents with tables, image cropping/filters, spellcheck, AutoCorrect,
+    headers/footers, and checklists.
+  - Deskforge Sheets (Excel & CSV Editor): .xlsx, .csv, and PDF spreadsheets —
+    including large 1M+ row datasets — with formulas, bar/line/pie charts,
+    conditional formatting, borders, auto-filter, freeze panes, and sorting.
+  - Deskforge Slides (PowerPoint Presentation Editor): Create and edit .pptx
+    and PDF slide decks with shapes, tables, images, slide themes, speaker notes,
+    Grid Sorter view, slide transitions, and fullscreen Present mode.
 
-  Built for speed and privacy: every document, workbook, crash-recovery draft,
-  and preference stays strictly on your local computer, with light and dark modes.
+  Built for speed and privacy: every document, workbook, presentation, and
+  recovery draft stays strictly on your local computer, with light and dark modes.
 grade: stable
 confinement: strict
 license: GPL-3.0-or-later
@@ -32,6 +33,19 @@ source-code: https://github.com/ansu-032/Deskforge
 issues: https://github.com/ansu-032/Deskforge/issues
 
 apps:
+  deskforge:
+    command: bin/deskforge-home
+    extensions: [gnome]
+    plugs:
+      - home
+      - removable-media
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - gpu-2404
+
   deskforge-writer:
     command: bin/deskforge-writer
     extensions: [gnome]
@@ -58,6 +72,19 @@ apps:
       - x11
       - gpu-2404
 
+  deskforge-slides:
+    command: bin/deskforge-slides
+    extensions: [gnome]
+    plugs:
+      - home
+      - removable-media
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - gpu-2404
+
 parts:
   frontend-ui:
     plugin: nil
@@ -67,13 +94,19 @@ parts:
     override-build: |
       npm install --no-audit --no-fund
       npm run build
+      mkdir -p "$CRAFT_PART_INSTALL/share/home_ui_dist"
       mkdir -p "$CRAFT_PART_INSTALL/share/writer_ui_dist"
       mkdir -p "$CRAFT_PART_INSTALL/share/sheets_ui_dist"
+      mkdir -p "$CRAFT_PART_INSTALL/share/slides_ui_dist"
+      cp -r packages/home/dist/. "$CRAFT_PART_INSTALL/share/home_ui_dist/"
       cp -r packages/writer/dist/. "$CRAFT_PART_INSTALL/share/writer_ui_dist/"
       cp -r packages/sheets/dist/. "$CRAFT_PART_INSTALL/share/sheets_ui_dist/"
+      cp -r packages/slides/dist/. "$CRAFT_PART_INSTALL/share/slides_ui_dist/"
     prime:
+      - -share/home_ui_dist
       - -share/writer_ui_dist
       - -share/sheets_ui_dist
+      - -share/slides_ui_dist
 
   deskforge-apps:
     after: [frontend-ui]
@@ -95,14 +128,18 @@ parts:
       unset PYTHONPATH
       /usr/bin/python3 -m venv --clear --system-site-packages "$CRAFT_PART_INSTALL"
       "$CRAFT_PART_INSTALL/bin/python3" -m pip install --upgrade pip setuptools wheel
-      "$CRAFT_PART_INSTALL/bin/python3" -m pip install --no-build-isolation ./core ./apps/writer ./apps/sheets
+      "$CRAFT_PART_INSTALL/bin/python3" -m pip install --no-build-isolation ./core ./apps/home ./apps/writer ./apps/sheets ./apps/slides
       SITE_PKG="$("$CRAFT_PART_INSTALL/bin/python3" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-      mkdir -p "$SITE_PKG/deskforge_writer/ui_dist" "$SITE_PKG/deskforge_sheets/ui_dist"
+      mkdir -p "$SITE_PKG/deskforge_home/ui_dist" "$SITE_PKG/deskforge_writer/ui_dist" "$SITE_PKG/deskforge_sheets/ui_dist" "$SITE_PKG/deskforge_slides/ui_dist"
+      cp -r "$CRAFT_STAGE/share/home_ui_dist/." "$SITE_PKG/deskforge_home/ui_dist/"
       cp -r "$CRAFT_STAGE/share/writer_ui_dist/." "$SITE_PKG/deskforge_writer/ui_dist/"
       cp -r "$CRAFT_STAGE/share/sheets_ui_dist/." "$SITE_PKG/deskforge_sheets/ui_dist/"
+      cp -r "$CRAFT_STAGE/share/slides_ui_dist/." "$SITE_PKG/deskforge_slides/ui_dist/"
       mkdir -p "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps"
       cp snap/gui/*.svg "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/"
 
+      printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_home.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-home"
       printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_writer.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-writer"
       printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_sheets.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-sheets"
-      chmod 755 "$CRAFT_PART_INSTALL/bin/deskforge-writer" "$CRAFT_PART_INSTALL/bin/deskforge-sheets"
+      printf '%s\n' '#!/bin/sh' 'export PYTHONPATH="$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"' 'exec "$SNAP/bin/python3" -m deskforge_slides.main "$@"' > "$CRAFT_PART_INSTALL/bin/deskforge-slides"
+      chmod 755 "$CRAFT_PART_INSTALL/bin/deskforge-home" "$CRAFT_PART_INSTALL/bin/deskforge-writer" "$CRAFT_PART_INSTALL/bin/deskforge-sheets" "$CRAFT_PART_INSTALL/bin/deskforge-slides"

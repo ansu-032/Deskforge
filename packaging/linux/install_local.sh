@@ -3,9 +3,9 @@ set -euo pipefail
 
 TARGET="${1:-all}"
 case "${TARGET}" in
-  writer|sheets|all) ;;
+  home|writer|sheets|slides|all) ;;
   *)
-    echo "Usage: bash packaging/linux/install_local.sh [writer|sheets|all]" >&2
+    echo "Usage: bash packaging/linux/install_local.sh [home|writer|sheets|slides|all]" >&2
     exit 1
     ;;
 esac
@@ -24,8 +24,29 @@ ICONS_DIR="${HOME}/.local/share/icons/hicolor/scalable/apps"
 
 mkdir -p "${APPS_DIR}" "${ICONS_DIR}"
 
-# Deskforge Home ('deskforge.desktop') is kept separate and is not installed here.
-rm -f "${APPS_DIR}/deskforge.desktop" "${ICONS_DIR}/deskforge.svg"
+install_home() {
+  if ! "${VENV_BIN}/python3" -c "import deskforge_home" >/dev/null 2>&1; then
+    echo "Error: deskforge_home is not installed in ${REPO_ROOT}/.venv." >&2
+    exit 1
+  fi
+  cp "${SCRIPT_DIR}/icons/deskforge.svg" "${ICONS_DIR}/deskforge.svg"
+  cat > "${APPS_DIR}/deskforge.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Deskforge
+Comment=Open local documents, spreadsheets, and presentations offline
+Exec=${VENV_BIN}/python3 -m deskforge_home.main %u
+Icon=deskforge
+Terminal=false
+Categories=Office;
+Keywords=deskforge;office;word;excel;powerpoint;docs;sheets;slides;docx;xlsx;pptx;
+StartupNotify=true
+StartupWMClass=deskforge-home
+EOF
+  chmod 644 "${APPS_DIR}/deskforge.desktop"
+  echo "Installed Deskforge Home to ${APPS_DIR}/deskforge.desktop"
+}
 
 install_writer() {
   if ! "${VENV_BIN}/python3" -c "import deskforge_writer" >/dev/null 2>&1; then
@@ -75,11 +96,41 @@ EOF
   echo "Installed Deskforge Sheets to ${APPS_DIR}/deskforge-sheets.desktop"
 }
 
+install_slides() {
+  if ! "${VENV_BIN}/python3" -c "import deskforge_slides" >/dev/null 2>&1; then
+    echo "Error: deskforge_slides is not installed in ${REPO_ROOT}/.venv." >&2
+    exit 1
+  fi
+  cp "${SCRIPT_DIR}/icons/deskforge-slides.svg" "${ICONS_DIR}/deskforge-slides.svg"
+  cat > "${APPS_DIR}/deskforge-slides.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Deskforge Slides
+Comment=Create and edit presentations offline (.pptx and PDF)
+Exec=${VENV_BIN}/python3 -m deskforge_slides.main %f
+Icon=deskforge-slides
+Terminal=false
+Categories=Office;Presentation;
+MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;
+StartupNotify=true
+StartupWMClass=deskforge-slides
+EOF
+  chmod 644 "${APPS_DIR}/deskforge-slides.desktop"
+  echo "Installed Deskforge Slides to ${APPS_DIR}/deskforge-slides.desktop"
+}
+
+if [[ "${TARGET}" == "home" || "${TARGET}" == "all" ]]; then
+  install_home
+fi
 if [[ "${TARGET}" == "writer" || "${TARGET}" == "all" ]]; then
   install_writer
 fi
 if [[ "${TARGET}" == "sheets" || "${TARGET}" == "all" ]]; then
   install_sheets
+fi
+if [[ "${TARGET}" == "slides" || "${TARGET}" == "all" ]]; then
+  install_slides
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -96,11 +147,9 @@ cat <<'NOTICE'
   Deskforge — 100% Local & Private Offline Apps
 ======================================================================
   * Fully offline desktop software: all your documents, spreadsheets,
-    drafts, and settings stay strictly on your local computer only.
+    presentations, drafts, and settings stay strictly on your computer.
   * No user account, cloud storage, or document telemetry is ever used.
-  * New files default to: ~/Deskforge
-  * Existing files default to saving back in their original folder.
-  * Update notifications (when enabled) only read public release
-    version metadata — your files never leave this machine.
+  * You can inspect or edit your local config any time in:
+      ~/.config/deskforge/config.json
 ======================================================================
 NOTICE

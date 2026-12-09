@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any
 
 
+from deskforge_core.window import resolve_gtk_webkit_view
+
+
 def export_webview_to_pdf(
     window: Any,
     target_path: Path,
@@ -14,7 +17,7 @@ def export_webview_to_pdf(
     landscape: bool = True,
 ) -> Path:
     """Render the active Sheets WebKit2WebView directly to a local PDF file."""
-    webkit_view = getattr(getattr(window, "native", None), "webview", None)
+    webkit_view = resolve_gtk_webkit_view(window)
     if webkit_view is None:
         raise RuntimeError("PDF export is only supported inside the desktop GTK WebKit window.")
 
