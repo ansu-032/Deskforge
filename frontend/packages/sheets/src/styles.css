@@ -165,7 +165,9 @@ body,
 }
 
 .df-template-menu {
-  min-width: 220px;
+  min-width: 260px;
+  max-height: min(440px, 70vh);
+  overflow-y: auto;
 }
 
 .df-dropdown-option {

@@ -10,10 +10,23 @@ from deskforge_writer.docx_io import read_plain_text_doc
 from deskforge_writer.templates import get_template_doc, list_templates
 
 
-def test_templates_catalog_and_documents() -> None:
+def test_templates_catalog_and_documents(tmp_path: Path) -> None:
+    from deskforge_writer.docx_io import read_docx, write_docx
+
     catalog = list_templates()
     ids = [item["id"] for item in catalog]
-    assert ids == ["blank", "resume", "report", "letter"]
+    assert ids == [
+        "blank",
+        "resume",
+        "report",
+        "letter",
+        "invoice",
+        "meeting_notes",
+        "proposal",
+        "academic_paper",
+        "sop",
+        "newsletter",
+    ]
 
     for tpl_id in ids:
         doc = get_template_doc(tpl_id)
@@ -22,6 +35,14 @@ def test_templates_catalog_and_documents() -> None:
         assert len(doc["content"]) >= 1
         assert "pageSetup" in doc
         assert "headerFooter" in doc
+        assert "docDefaults" in doc
+
+        # Every built-in Writer template must export cleanly to .docx and re-open
+        out_path = tmp_path / f"{tpl_id}.docx"
+        write_docx(doc, out_path)
+        reloaded = read_docx(out_path)
+        assert reloaded["type"] == "doc"
+        assert len(reloaded["content"]) >= 1
 
 
 def test_read_plain_text_and_markdown_documents(tmp_path: Path, monkeypatch) -> None:

@@ -21,6 +21,7 @@ export function App() {
   const [api, setApi] = useState<PywebviewApi | null>(null);
   const [apps, setApps] = useState<AppStatus[]>([]);
   const [templates, setTemplates] = useState<StarterTemplate[]>([]);
+  const [templateFilter, setTemplateFilter] = useState<"all" | "writer" | "sheets" | "slides">("all");
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [error, setError] = useState<string | null>(null);
@@ -160,23 +161,54 @@ export function App() {
           <section className="df-templates-section" aria-label="Start from Template">
             <div className="df-main-header">
               <h2 className="df-main-title">Start from Template</h2>
-              <span className="df-badge">Writer, Sheets & Slides</span>
+              <div className="df-template-filters" role="tablist" aria-label="Filter templates by application">
+                {(["all", "writer", "sheets", "slides"] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={templateFilter === key}
+                    className={`df-filter-pill ${templateFilter === key ? "is-active" : ""}`}
+                    onClick={() => setTemplateFilter(key)}
+                  >
+                    {key === "all" ? "All" : key === "sheets" ? "Sheets (Excel)" : key.charAt(0).toUpperCase() + key.slice(1)}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="df-templates-grid">
-              {templates.map((tpl) => (
-                <button
-                  key={`${tpl.app_id || "writer"}-${tpl.id}`}
-                  type="button"
-                  className="df-template-card"
-                  disabled={!api}
-                  onClick={() => void handleLaunchApp(tpl.app_id || "writer", undefined, tpl.id)}
-                >
-                  <span className="df-template-name">
-                    {tpl.name} · <span className="df-badge">{tpl.app_id === "sheets" ? "Sheets" : "Writer"}</span>
-                  </span>
-                  <span className="df-template-desc">{tpl.description}</span>
-                </button>
-              ))}
+            <div className="df-template-groups">
+              {([
+                { id: "writer", label: "Writer" },
+                { id: "sheets", label: "Sheets (Excel)" },
+                { id: "slides", label: "Slides" },
+              ] as const)
+                .filter((group) => templateFilter === "all" || templateFilter === group.id)
+                .map((group) => {
+                  const groupTemplates = templates.filter((tpl) => (tpl.app_id || "writer") === group.id);
+                  if (groupTemplates.length === 0) return null;
+                  return (
+                    <div key={group.id} className={`df-template-group df-group-${group.id}`}>
+                      <div className="df-template-group-head">
+                        <h3 className="df-template-group-title">{group.label}</h3>
+                        <span className="df-badge">{groupTemplates.length} formats</span>
+                      </div>
+                      <div className="df-templates-grid">
+                        {groupTemplates.map((tpl) => (
+                          <button
+                            key={`${group.id}-${tpl.id}`}
+                            type="button"
+                            className="df-template-card"
+                            disabled={!api}
+                            onClick={() => void handleLaunchApp(group.id, undefined, tpl.id)}
+                          >
+                            <span className="df-template-name">{tpl.name}</span>
+                            <span className="df-template-desc">{tpl.description}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </section>
         )}

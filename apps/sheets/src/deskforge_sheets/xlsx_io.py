@@ -16,6 +16,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 from openpyxl.formatting.rule import CellIsRule, Rule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
 
 MAX_XLSX_BYTES = 200 * 1024 * 1024
@@ -661,8 +662,7 @@ def write_xlsx(workbook_json: dict[str, Any], file_path: Path | str) -> Path:
                     operator="containsText",
                     text=val1,
                     formula=[f'NOT(ISERROR(SEARCH("{val1}",{get_column_letter(sc)}{sr})))'],
-                    fill=fill_obj,
-                    font=font_obj,
+                    dxf=DifferentialStyle(fill=fill_obj, font=font_obj),
                 )
                 ws.conditional_formatting.add(sqref, rule_obj)
             else:

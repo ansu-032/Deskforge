@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from importlib import import_module
+
 from deskforge_core.window import CoreBridge
 
 
@@ -13,53 +16,28 @@ class HomeBridge(CoreBridge):
 
     def list_templates(self) -> list[dict[str, str]]:
         """Return offline starter templates launchable from Deskforge Home."""
-        return [
-            {
-                "id": "blank",
-                "app_id": "writer",
-                "name": "Blank Document",
-                "description": "Clean page with standard margins.",
-            },
-            {
-                "id": "resume",
-                "app_id": "writer",
-                "name": "Clean Resume",
-                "description": "Structured CV layout with summary, experience, and skills.",
-            },
-            {
-                "id": "report",
-                "app_id": "writer",
-                "name": "Project Report",
-                "description": "Executive summary, findings table, and next steps.",
-            },
-            {
-                "id": "letter",
-                "app_id": "writer",
-                "name": "Formal Letter",
-                "description": "Sender header, date, salutation, and sign-off.",
-            },
-            {
-                "id": "budget",
-                "app_id": "sheets",
-                "name": "Monthly Budget",
-                "description": "Income, categories, and live SUM totals.",
-            },
-            {
-                "id": "tracker",
-                "app_id": "sheets",
-                "name": "Expense Tracker",
-                "description": "Dated expense log formatted in currency.",
-            },
-            {
-                "id": "pitch",
-                "app_id": "slides",
-                "name": "Pitch Deck",
-                "description": "4-slide deck covering overview, problem, traction, and roadmap.",
-            },
-            {
-                "id": "status",
-                "app_id": "slides",
-                "name": "Project Update",
-                "description": "Weekly team status slides with milestones and blockers.",
-            },
-        ]
+        providers: tuple[tuple[str, str], ...] = (
+            ("writer", "deskforge_writer.templates"),
+            ("sheets", "deskforge_sheets.templates"),
+            ("slides", "deskforge_slides.templates"),
+        )
+        templates: list[dict[str, str]] = []
+        for app_id, module_path in providers:
+            try:
+                mod = import_module(module_path)
+                getter: Callable[[], list[dict[str, str]]] | None = getattr(mod, "list_templates", None)
+                if not callable(getter):
+                    continue
+                for item in getter():
+                    tpl_id = str(item.get("id") or "")
+                    if app_id != "writer" and tpl_id == "blank":
+                        continue
+                    templates.append({
+                        "id": tpl_id,
+                        "app_id": app_id,
+                        "name": str(item.get("name") or tpl_id),
+                        "description": str(item.get("description") or ""),
+                    })
+            except ImportError:
+                continue
+        return templates
