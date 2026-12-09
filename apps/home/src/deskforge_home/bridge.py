@@ -50,4 +50,16 @@ class HomeBridge(CoreBridge):
                 "name": "Expense Tracker",
                 "description": "Dated expense log formatted in currency.",
             },
+            {
+                "id": "pitch",
+                "app_id": "slides",
+                "name": "Pitch Deck",
+                "description": "4-slide deck covering overview, problem, traction, and roadmap.",
+            },
+            {
+                "id": "status",
+                "app_id": "slides",
+                "name": "Project Update",
+                "description": "Weekly team status slides with milestones and blockers.",
+            },
         ]

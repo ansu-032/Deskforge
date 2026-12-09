@@ -12,5 +12,8 @@ dependencies = [
   "python-pptx>=1.0",
 ]
 
+[project.scripts]
+deskforge-slides = "deskforge_slides.main:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

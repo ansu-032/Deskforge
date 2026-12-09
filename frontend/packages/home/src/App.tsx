@@ -160,7 +160,7 @@ export function App() {
           <section className="df-templates-section" aria-label="Start from Template">
             <div className="df-main-header">
               <h2 className="df-main-title">Start from Template</h2>
-              <span className="df-badge">Writer & Sheets</span>
+              <span className="df-badge">Writer, Sheets & Slides</span>
             </div>
             <div className="df-templates-grid">
               {templates.map((tpl) => (

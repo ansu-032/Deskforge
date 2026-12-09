@@ -22,7 +22,8 @@ def test_discover_apps_reports_all_known_modules() -> None:
     assert statuses["writer"].ready is True
     assert statuses["sheets"].installed is True
     assert statuses["sheets"].ready is True
-    assert statuses["slides"].installed is False
+    assert statuses["slides"].installed is True
+    assert statuses["slides"].ready is True
 
 
 def test_launch_app_forwards_template_flag() -> None:
