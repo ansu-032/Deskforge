@@ -1,9 +1,10 @@
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from "../slideOps";
 import type { SlideData } from "../types";
 import { SlideElementView } from "./SlideElementView";
 
 interface SlideThumbnailsProps {
   slides: SlideData[];
+  canvasWidth: number;
+  canvasHeight: number;
   activeIndex: number;
   onSelectSlide: (idx: number) => void;
   onAddSlide: () => void;
@@ -13,11 +14,11 @@ interface SlideThumbnailsProps {
 }
 
 const THUMB_WIDTH = 160;
-const THUMB_SCALE = THUMB_WIDTH / CANVAS_WIDTH;
-const THUMB_HEIGHT = Math.round(CANVAS_HEIGHT * THUMB_SCALE);
 
 export function SlideThumbnails({
   slides,
+  canvasWidth,
+  canvasHeight,
   activeIndex,
   onSelectSlide,
   onAddSlide,
@@ -25,6 +26,8 @@ export function SlideThumbnails({
   onDeleteSlide,
   onMoveSlide,
 }: SlideThumbnailsProps) {
+  const thumbScale = THUMB_WIDTH / canvasWidth;
+  const thumbHeight = Math.round(canvasHeight * thumbScale);
   return (
     <aside className="df-slides-sidebar" aria-label="Slide thumbnails">
       <div className="df-slides-sidebar-head">
@@ -47,15 +50,15 @@ export function SlideThumbnails({
                 <span className="df-slide-thumb-num">{idx + 1}</span>
                 <div
                   className="df-slide-thumb-preview"
-                  style={{ width: THUMB_WIDTH, height: THUMB_HEIGHT }}
+                  style={{ width: THUMB_WIDTH, height: thumbHeight }}
                 >
                   <div
                     className="df-slide-thumb-stage"
                     style={{
-                      width: CANVAS_WIDTH,
-                      height: CANVAS_HEIGHT,
-                      background: slide.background || "#ffffff",
-                      transform: `scale(${THUMB_SCALE})`,
+                      width: canvasWidth,
+                      height: canvasHeight,
+                      background: slide.backgroundGradient || slide.background || "#ffffff",
+                      transform: `scale(${thumbScale})`,
                     }}
                   >
                     {slide.elements.map((el) => (

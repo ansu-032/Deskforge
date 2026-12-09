@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from "../slideOps";
 import type { SlideData, SlideTransition } from "../types";
 import { SlideElementView } from "./SlideElementView";
 
 interface SlideGridModalProps {
   open: boolean;
   slides: SlideData[];
+  canvasWidth: number;
+  canvasHeight: number;
   activeIndex: number;
   onSelectSlide: (idx: number) => void;
   onMoveSlideTo: (fromIdx: number, toIdx: number) => void;
@@ -14,9 +15,6 @@ interface SlideGridModalProps {
   onDeleteSlide: (idx: number) => void;
   onClose: () => void;
 }
-
-const GRID_SCALE = 216 / CANVAS_WIDTH;
-const GRID_HEIGHT = Math.round(CANVAS_HEIGHT * GRID_SCALE);
 
 const TRANSITION_LABELS: Record<SlideTransition, string> = {
   none: "",
@@ -28,6 +26,8 @@ const TRANSITION_LABELS: Record<SlideTransition, string> = {
 export function SlideGridModal({
   open,
   slides,
+  canvasWidth,
+  canvasHeight,
   activeIndex,
   onSelectSlide,
   onMoveSlideTo,
@@ -39,6 +39,9 @@ export function SlideGridModal({
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   if (!open) return null;
+
+  const gridScale = 216 / canvasWidth;
+  const gridHeight = Math.round(canvasHeight * gridScale);
 
   return (
     <div className="df-modal-backdrop" role="dialog" aria-label="Slide Grid Sorter" onClick={onClose}>
@@ -78,14 +81,14 @@ export function SlideGridModal({
                   onClose();
                 }}
               >
-                <div className="df-grid-preview" style={{ width: 216, height: GRID_HEIGHT }}>
+                <div className="df-grid-preview" style={{ width: 216, height: gridHeight }}>
                   <div
                     className="df-slide-thumb-stage"
                     style={{
-                      width: CANVAS_WIDTH,
-                      height: CANVAS_HEIGHT,
-                      background: slide.background || "#ffffff",
-                      transform: `scale(${GRID_SCALE})`,
+                      width: canvasWidth,
+                      height: canvasHeight,
+                      background: slide.backgroundGradient || slide.background || "#ffffff",
+                      transform: `scale(${gridScale})`,
                     }}
                   >
                     {slide.elements.map((el) => (

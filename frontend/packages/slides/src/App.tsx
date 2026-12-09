@@ -535,6 +535,7 @@ export function App() {
               updateSlideAt(deckRef.current, activeSlideIndex, (s) => ({
                 ...s,
                 background: color,
+                backgroundGradient: undefined,
               })),
             )
           }
@@ -607,7 +608,13 @@ export function App() {
                 deckRef.current,
                 activeSlideIndex,
                 selectedIds[0],
-                (el) => ({ ...el, ...patch }) as SlideElement,
+                (el) => {
+                  const next = { ...el, ...patch } as SlideElement;
+                  if (next.type === "text" || next.type === "shape") {
+                    delete next.richParagraphs;
+                  }
+                  return next;
+                },
               ),
             );
           }}
@@ -626,7 +633,13 @@ export function App() {
             if (selectedIds.length === 0) return;
             commitDeck(
               updateSlideAt(deckRef.current, activeSlideIndex, (s) =>
-                alignElementsOnSlide(s, selectedIds, op),
+                alignElementsOnSlide(
+                  s,
+                  selectedIds,
+                  op,
+                  deckRef.current.width || CANVAS_WIDTH,
+                  deckRef.current.height || CANVAS_HEIGHT,
+                ),
               ),
             );
           }}
@@ -687,6 +700,8 @@ export function App() {
       <div className="df-slides-workspace">
         <SlideThumbnails
           slides={deck.slides}
+          canvasWidth={deck.width || CANVAS_WIDTH}
+          canvasHeight={deck.height || CANVAS_HEIGHT}
           activeIndex={activeSlideIndex}
           onSelectSlide={(idx) => {
             setSelectedIds([]);
@@ -717,6 +732,8 @@ export function App() {
           <SlideCanvas
             slide={activeSlide}
             slideIndex={activeSlideIndex}
+            canvasWidth={deck.width || CANVAS_WIDTH}
+            canvasHeight={deck.height || CANVAS_HEIGHT}
             footer={deck.footer}
             selectedIds={selectedIds}
             editingId={editingElementId}
@@ -740,7 +757,13 @@ export function App() {
                 deckRef.current,
                 activeSlideIndex,
                 id,
-                (el) => ({ ...el, ...patch }) as SlideElement,
+                (el) => {
+                  const next = { ...el, ...patch } as SlideElement;
+                  if ("text" in patch && (next.type === "text" || next.type === "shape")) {
+                    delete next.richParagraphs;
+                  }
+                  return next;
+                },
               );
               commitDeck(nextDeck, recordHistory);
             }}
@@ -786,9 +809,9 @@ export function App() {
             key={slide.id}
             className="df-print-slide"
             style={{
-              width: CANVAS_WIDTH,
-              height: CANVAS_HEIGHT,
-              background: slide.background || "#ffffff",
+              width: deck.width || CANVAS_WIDTH,
+              height: deck.height || CANVAS_HEIGHT,
+              background: slide.backgroundGradient || slide.background || "#ffffff",
             }}
           >
             {slide.elements.map((el) => (
@@ -834,7 +857,13 @@ export function App() {
         onAlign={(op) =>
           commitDeck(
             updateSlideAt(deckRef.current, activeSlideIndex, (s) =>
-              alignElementsOnSlide(s, selectedIds, op),
+              alignElementsOnSlide(
+                s,
+                selectedIds,
+                op,
+                deckRef.current.width || CANVAS_WIDTH,
+                deckRef.current.height || CANVAS_HEIGHT,
+              ),
             ),
           )
         }
@@ -844,6 +873,8 @@ export function App() {
       <SlideGridModal
         open={gridSorterOpen}
         slides={deck.slides}
+        canvasWidth={deck.width || CANVAS_WIDTH}
+        canvasHeight={deck.height || CANVAS_HEIGHT}
         activeIndex={activeSlideIndex}
         onSelectSlide={(idx) => {
           setSelectedIds([]);
@@ -874,6 +905,8 @@ export function App() {
       {presenting && (
         <PresenterOverlay
           slides={deck.slides}
+          canvasWidth={deck.width || CANVAS_WIDTH}
+          canvasHeight={deck.height || CANVAS_HEIGHT}
           initialIndex={activeSlideIndex}
           footer={deck.footer}
           onClose={() => setPresenting(false)}

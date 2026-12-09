@@ -628,6 +628,41 @@ def test_paragraph_spacing_hr_and_table_merge_shading_roundtrip(tmp_path: Path) 
     assert len(row2_cells) == 2
 
 
+def test_docx_doc_defaults_first_line_indent_and_pt_line_spacing(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.shared import Pt
+
+    doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name = "Georgia"
+    normal.font.size = Pt(12)
+    normal.paragraph_format.line_spacing = 1.15
+    normal.paragraph_format.space_after = Pt(4)
+
+    p = doc.add_paragraph("Indented exact-spacing paragraph.")
+    p.paragraph_format.first_line_indent = Pt(24)
+    p.paragraph_format.line_spacing = Pt(18)
+
+    path = tmp_path / "styled.docx"
+    doc.save(str(path))
+
+    loaded = read_docx(path)
+    assert loaded["docDefaults"]["fontFamily"] == "Georgia"
+    assert loaded["docDefaults"]["fontSizePt"] == 12.0
+    assert loaded["docDefaults"]["lineHeight"] == 1.15
+    assert loaded["docDefaults"]["spaceAfterPt"] == 4.0
+
+    attrs = loaded["content"][0]["attrs"]
+    assert attrs["indentFirstLine"] == 24
+    assert float(attrs["lineHeight"]) > 1.5
+
+    roundtrip = tmp_path / "styled_roundtrip.docx"
+    write_docx(loaded, roundtrip)
+    reloaded = read_docx(roundtrip)
+    assert reloaded["docDefaults"]["fontFamily"] == "Georgia"
+    assert reloaded["content"][0]["attrs"]["indentFirstLine"] == 24
+
+
 def test_read_docx_rejects_invalid_and_oversized_files(tmp_path: Path, monkeypatch) -> None:
     import pytest
     import deskforge_writer.docx_io as docx_io

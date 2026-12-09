@@ -3,6 +3,7 @@ import { Extension } from "@tiptap/core";
 export interface IndentPayload {
   indentLeft?: number | null;
   indentRight?: number | null;
+  indentFirstLine?: number | null;
 }
 
 declare module "@tiptap/core" {
@@ -60,6 +61,15 @@ export const ParagraphIndent = Extension.create({
               return { style: `margin-right: ${val}pt` };
             },
           },
+          indentFirstLine: {
+            default: null,
+            parseHTML: (element) => parsePtAttr(element.style.textIndent),
+            renderHTML: (attributes) => {
+              const val = normalizePt(attributes.indentFirstLine as number | null | undefined);
+              if (val === null) return {};
+              return { style: `text-indent: ${val}pt` };
+            },
+          },
         },
       },
     ];
@@ -76,6 +86,9 @@ export const ParagraphIndent = Extension.create({
           }
           if ("indentRight" in indent) {
             attrs.indentRight = normalizePt(indent.indentRight);
+          }
+          if ("indentFirstLine" in indent) {
+            attrs.indentFirstLine = normalizePt(indent.indentFirstLine);
           }
           if (Object.keys(attrs).length === 0) {
             return false;

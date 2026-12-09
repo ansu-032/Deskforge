@@ -299,17 +299,19 @@ export function alignElementsOnSlide(
   slide: SlideData,
   selectedIds: string[],
   op: AlignOperation,
+  stageWidth = CANVAS_WIDTH,
+  stageHeight = CANVAS_HEIGHT,
 ): SlideData {
   const idSet = new Set(selectedIds);
   const targets = slide.elements.filter((el) => idSet.has(el.id));
   if (targets.length === 0) return slide;
 
-  // Single selected element aligns relative to the 960x540 slide stage
+  // Single selected element aligns relative to the slide stage
   const singleMode = targets.length === 1;
   const minX = singleMode ? 0 : Math.min(...targets.map((e) => e.x));
-  const maxX = singleMode ? CANVAS_WIDTH : Math.max(...targets.map((e) => e.x + e.w));
+  const maxX = singleMode ? stageWidth : Math.max(...targets.map((e) => e.x + e.w));
   const minY = singleMode ? 0 : Math.min(...targets.map((e) => e.y));
-  const maxY = singleMode ? CANVAS_HEIGHT : Math.max(...targets.map((e) => e.y + e.h));
+  const maxY = singleMode ? stageHeight : Math.max(...targets.map((e) => e.y + e.h));
 
   const nextPos = new Map<string, { x: number; y: number }>();
 

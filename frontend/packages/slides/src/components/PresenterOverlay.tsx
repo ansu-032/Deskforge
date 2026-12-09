@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from "../slideOps";
 import type { DeckFooterConfig, SlideData } from "../types";
 import { SlideElementView } from "./SlideElementView";
 
 interface PresenterOverlayProps {
   slides: SlideData[];
+  canvasWidth: number;
+  canvasHeight: number;
   initialIndex: number;
   footer?: DeckFooterConfig;
   onClose: () => void;
@@ -18,6 +19,8 @@ function formatTimer(seconds: number): string {
 
 export function PresenterOverlay({
   slides,
+  canvasWidth,
+  canvasHeight,
   initialIndex,
   footer,
   onClose,
@@ -55,15 +58,15 @@ export function PresenterOverlay({
   useEffect(() => {
     function recompute() {
       const s = Math.min(
-        (window.innerWidth - 32) / CANVAS_WIDTH,
-        (window.innerHeight - 64) / CANVAS_HEIGHT,
+        (window.innerWidth - 32) / canvasWidth,
+        (window.innerHeight - 64) / canvasHeight,
       );
       setScale(Math.max(0.3, s));
     }
     recompute();
     window.addEventListener("resize", recompute);
     return () => window.removeEventListener("resize", recompute);
-  }, []);
+  }, [canvasWidth, canvasHeight]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -106,9 +109,9 @@ export function PresenterOverlay({
           key={slide.id}
           className={`df-slide-canvas ${transitionClass}`}
           style={{
-            width: CANVAS_WIDTH,
-            height: CANVAS_HEIGHT,
-            background: slide.background || "#ffffff",
+            width: canvasWidth,
+            height: canvasHeight,
+            background: slide.backgroundGradient || slide.background || "#ffffff",
             transform: `scale(${scale})`,
             transformOrigin: "center center",
           }}

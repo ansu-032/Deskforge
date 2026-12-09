@@ -181,13 +181,21 @@ export function SlideElementView({
   const justifyContent =
     valign === "middle" ? "center" : valign === "bottom" ? "flex-end" : "flex-start";
 
+  const pad = element.padding;
+  const paddingCss = pad
+    ? `${pad.t}px ${pad.r}px ${pad.b}px ${pad.l}px`
+    : "4px 7px";
+
   const surfaceStyle: CSSProperties = {
-    backgroundColor: isVectorShape ? "transparent" : element.fill || "transparent",
+    background: isVectorShape
+      ? "transparent"
+      : element.fillGradient || element.fill || "transparent",
     border:
       !isVectorShape && element.stroke && (element.strokeWidth ?? 0) > 0
         ? `${element.strokeWidth}px solid ${element.stroke}`
         : "none",
     borderRadius,
+    padding: paddingCss,
     fontFamily: element.fontFamily || "Inter, sans-serif",
     fontSize: `${element.fontSize}px`,
     fontWeight: element.bold ? 700 : 400,
@@ -233,26 +241,65 @@ export function SlideElementView({
     );
   }
 
+  const richParas = element.richParagraphs;
   const lines = (element.text || "").split("\n");
   return (
     <div className="df-slide-el-surface" style={surfaceStyle}>
       {isVectorShape && renderVectorShape(element)}
       {(element.text || !isVectorShape) && (
         <div className="df-slide-text-lines" style={{ position: "relative", zIndex: 1 }}>
-          {lines.map((line, idx) => {
-            const prefix =
-              element.listStyle === "bullet" && line
-                ? "• "
-                : element.listStyle === "number" && line
-                  ? `${idx + 1}. `
-                  : "";
-            return (
-              <div key={idx} className="df-slide-text-line">
-                {prefix}
-                {line || "\u00A0"}
-              </div>
-            );
-          })}
+          {richParas && richParas.length > 0
+            ? richParas.map((para, pIdx) => {
+                const paraList = para.listStyle ?? element.listStyle;
+                const nonEmpty = para.runs.some((r) => Boolean(r.text));
+                const prefix =
+                  paraList === "bullet" && nonEmpty
+                    ? "• "
+                    : paraList === "number" && nonEmpty
+                      ? `${pIdx + 1}. `
+                      : "";
+                return (
+                  <div
+                    key={pIdx}
+                    className="df-slide-text-line"
+                    style={{ textAlign: para.align ?? element.align }}
+                  >
+                    {prefix}
+                    {nonEmpty
+                      ? para.runs.map((run, rIdx) => (
+                          <span
+                            key={rIdx}
+                            style={{
+                              fontFamily: run.fontFamily || undefined,
+                              fontSize: run.fontSize ? `${run.fontSize}px` : undefined,
+                              fontWeight: run.bold === undefined ? undefined : run.bold ? 700 : 400,
+                              fontStyle: run.italic === undefined ? undefined : run.italic ? "italic" : "normal",
+                              textDecoration:
+                                run.underline === undefined ? undefined : run.underline ? "underline" : "none",
+                              color: run.color || undefined,
+                            }}
+                          >
+                            {run.text}
+                          </span>
+                        ))
+                      : "\u00A0"}
+                  </div>
+                );
+              })
+            : lines.map((line, idx) => {
+                const prefix =
+                  element.listStyle === "bullet" && line
+                    ? "• "
+                    : element.listStyle === "number" && line
+                      ? `${idx + 1}. `
+                      : "";
+                return (
+                  <div key={idx} className="df-slide-text-line">
+                    {prefix}
+                    {line || "\u00A0"}
+                  </div>
+                );
+              })}
         </div>
       )}
     </div>

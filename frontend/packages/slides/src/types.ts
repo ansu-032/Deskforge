@@ -35,6 +35,29 @@ export interface SlideElementBase {
   opacity?: number;
 }
 
+export interface TextBoxPadding {
+  l: number;
+  r: number;
+  t: number;
+  b: number;
+}
+
+export interface RichTextRun {
+  text: string;
+  fontFamily?: string;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+}
+
+export interface RichParagraph {
+  align?: TextAlign;
+  listStyle?: ListStyle;
+  runs: RichTextRun[];
+}
+
 export interface TextElement extends SlideElementBase {
   type: "text";
   text: string;
@@ -48,8 +71,11 @@ export interface TextElement extends SlideElementBase {
   valign?: TextVerticalAlign;
   listStyle: ListStyle;
   fill?: string;
+  fillGradient?: string;
   stroke?: string;
   strokeWidth?: number;
+  padding?: TextBoxPadding;
+  richParagraphs?: RichParagraph[];
 }
 
 export interface ShapeElement extends SlideElementBase {
@@ -66,8 +92,11 @@ export interface ShapeElement extends SlideElementBase {
   valign?: TextVerticalAlign;
   listStyle: ListStyle;
   fill: string;
+  fillGradient?: string;
   stroke: string;
   strokeWidth: number;
+  padding?: TextBoxPadding;
+  richParagraphs?: RichParagraph[];
 }
 
 export interface ImageElement extends SlideElementBase {
@@ -92,6 +121,7 @@ export type SlideElement = TextElement | ShapeElement | ImageElement | TableElem
 export interface SlideData {
   id: string;
   background: string;
+  backgroundGradient?: string;
   notes: string;
   transition?: SlideTransition;
   elements: SlideElement[];

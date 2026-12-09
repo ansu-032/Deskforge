@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, mutateTableElement } from "../slideOps";
+import { mutateTableElement } from "../slideOps";
 import type { DeckFooterConfig, SlideData, SlideElement } from "../types";
 import { SlideElementView } from "./SlideElementView";
 
 interface SlideCanvasProps {
   slide: SlideData;
   slideIndex: number;
+  canvasWidth: number;
+  canvasHeight: number;
   footer?: DeckFooterConfig;
   selectedIds: string[];
   editingId: string | null;
@@ -26,6 +28,8 @@ const HANDLES: ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 export function SlideCanvas({
   slide,
   slideIndex,
+  canvasWidth,
+  canvasHeight,
   footer,
   selectedIds,
   editingId,
@@ -55,14 +59,14 @@ export function SlideCanvas({
     const recompute = () => {
       const availW = Math.max(320, el.clientWidth - 48);
       const availH = Math.max(200, el.clientHeight - 40);
-      const next = Math.min(availW / CANVAS_WIDTH, availH / CANVAS_HEIGHT, 1.35);
+      const next = Math.min(availW / canvasWidth, availH / canvasHeight, 1.35);
       setFitScale(Math.max(0.35, next));
     };
     recompute();
     const ro = new ResizeObserver(recompute);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [canvasWidth, canvasHeight]);
 
   const scale = fitScale * zoom;
   const selectedSet = new Set(selectedIds);
@@ -87,10 +91,10 @@ export function SlideCanvas({
       if (initialOffsets.length === 1) {
         const cx = activeEl.x + dx + activeEl.w / 2;
         const cy = activeEl.y + dy + activeEl.h / 2;
-        const snapV = Math.abs(cx - CANVAS_WIDTH / 2) <= 7;
-        const snapH = Math.abs(cy - CANVAS_HEIGHT / 2) <= 7;
-        if (snapV) dx = Math.round(CANVAS_WIDTH / 2 - activeEl.w / 2 - activeEl.x);
-        if (snapH) dy = Math.round(CANVAS_HEIGHT / 2 - activeEl.h / 2 - activeEl.y);
+        const snapV = Math.abs(cx - canvasWidth / 2) <= 7;
+        const snapH = Math.abs(cy - canvasHeight / 2) <= 7;
+        if (snapV) dx = Math.round(canvasWidth / 2 - activeEl.w / 2 - activeEl.x);
+        if (snapH) dy = Math.round(canvasHeight / 2 - activeEl.h / 2 - activeEl.y);
         setGuides({ v: snapV, h: snapH });
       }
 
@@ -251,17 +255,17 @@ export function SlideCanvas({
       <div
         className="df-slide-stage-frame"
         style={{
-          width: Math.round(CANVAS_WIDTH * scale),
-          height: Math.round(CANVAS_HEIGHT * scale),
+          width: Math.round(canvasWidth * scale),
+          height: Math.round(canvasHeight * scale),
         }}
       >
         <div
           ref={canvasRef}
           className="df-slide-canvas"
           style={{
-            width: CANVAS_WIDTH,
-            height: CANVAS_HEIGHT,
-            background: slide.background || "#ffffff",
+            width: canvasWidth,
+            height: canvasHeight,
+            background: slide.backgroundGradient || slide.background || "#ffffff",
             transform: `scale(${scale})`,
           }}
           onMouseDown={(e) => {

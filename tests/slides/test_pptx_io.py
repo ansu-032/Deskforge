@@ -241,6 +241,65 @@ def test_pptx_roundtrip_tables_shapes_rotation_valign_and_footer(tmp_path: Path)
     assert any("Inside Group" in el.get("text", "") for el in grouped_loaded["slides"][0]["elements"])
 
 
+def test_pptx_rich_runs_padding_aspect_ratio_and_layout_background(tmp_path: Path) -> None:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width = Inches(10)
+    prs.slide_height = Inches(7.5)
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    # Simulate template background card on slide_layout (LayoutShapes lacks add_shape)
+    from copy import deepcopy
+
+    tmp_bg = slide.shapes.add_shape(1, Inches(0), Inches(0), Inches(10), Inches(7.5))
+    tmp_bg.fill.solid()
+    tmp_bg.fill.fore_color.rgb = RGBColor(0xEB, 0xF4, 0xF3)
+    slide.slide_layout.shapes._spTree.append(deepcopy(tmp_bg._element))
+    tmp_bg._element.getparent().remove(tmp_bg._element)
+
+    tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.5), Inches(8), Inches(2))
+    tb.text_frame.margin_left = 0
+    tb.text_frame.margin_top = 0
+    p1 = tb.text_frame.paragraphs[0]
+    r1 = p1.add_run()
+    r1.text = "Big Title"
+    r1.font.size = Pt(28)
+    r1.font.bold = True
+    r1.font.color.rgb = RGBColor(0x1D, 0x5B, 0xD6)
+
+    p2 = tb.text_frame.add_paragraph()
+    r2 = p2.add_run()
+    r2.text = "Small body line"
+    r2.font.size = Pt(14)
+    r2.font.color.rgb = RGBColor(0x33, 0x41, 0x55)
+
+    target = tmp_path / "four_by_three.pptx"
+    prs.save(str(target))
+
+    loaded = read_pptx(target)
+    assert loaded["width"] == 720
+    assert loaded["height"] == 540
+    assert loaded["slides"][0]["background"] == "#ebf4f3"
+
+    el = loaded["slides"][0]["elements"][0]
+    assert el["padding"]["l"] == 0
+    assert el["padding"]["t"] == 0
+    assert len(el["richParagraphs"]) == 2
+    assert el["richParagraphs"][0]["runs"][0]["fontSize"] == 28
+    assert el["richParagraphs"][0]["runs"][0]["color"] == "#1d5bd6"
+    assert el["richParagraphs"][1]["runs"][0]["fontSize"] == 14
+    assert el["richParagraphs"][1]["runs"][0]["color"] == "#334155"
+
+    out_path = tmp_path / "four_by_three_roundtrip.pptx"
+    write_pptx(loaded, out_path)
+    reloaded = read_pptx(out_path)
+    assert reloaded["width"] == 720
+    assert reloaded["height"] == 540
+    assert len(reloaded["slides"][0]["elements"][0]["richParagraphs"]) == 2
+
+
 def test_read_pptx_rejects_missing_and_oversized_files(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         read_pptx(tmp_path / "missing.pptx")
