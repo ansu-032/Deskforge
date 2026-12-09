@@ -57,10 +57,13 @@ class SheetsBridge(CoreBridge):
         if self._is_dirty and not confirm_discard_unsaved_changes(self._window, "spreadsheet"):
             return False
         self._recovery.clear_draft(self._recovery_key)
+        self.cleanup()
+        return True
+
+    def cleanup(self) -> None:
         if self._large_store is not None:
             self._large_store.close()
             self._large_store = None
-        return True
 
     def _window_title(self) -> str:
         name = self._current_file.name if self._current_file else "Untitled.xlsx"

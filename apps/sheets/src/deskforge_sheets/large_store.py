@@ -158,8 +158,12 @@ class LargeWorkbookStore:
                 self._load_csv(file_path)
             else:
                 self._load_xlsx(file_path)
+            if self._closed:
+                return
             self._set_progress(status="ready", percent=100, message="Loaded")
         except Exception as exc:
+            if self._closed:
+                return
             self._set_progress(status="error", error=str(exc), message=str(exc))
 
     def _load_csv(self, path: Path) -> None:
@@ -192,6 +196,8 @@ class LargeWorkbookStore:
         with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
             reader = csv.reader(handle, dialect=dialect)
             for r_idx, row in enumerate(reader):
+                if self._closed:
+                    return
                 max_row = r_idx + 1
                 max_col = max(max_col, len(row))
                 for c_idx, val in enumerate(row):
@@ -268,6 +274,8 @@ class LargeWorkbookStore:
         strings: list[str] = []
         with zf.open("xl/sharedStrings.xml") as handle:
             for _, elem in etree.iterparse(handle, events=("end",), tag=_TAG_SI):
+                if self._closed:
+                    return strings
                 texts = [t_el.text or "" for t_el in elem.iter(_TAG_T)]
                 strings.append("".join(texts))
                 elem.clear()
@@ -317,6 +325,8 @@ class LargeWorkbookStore:
 
                 with zf.open(xml_path) as handle:
                     for _, elem in etree.iterparse(handle, events=("end",), tag=_TAG_ROW):
+                        if self._closed:
+                            return
                         sheet_rows += 1
                         r_attr = elem.attrib.get("r")
                         fallback_row = int(r_attr) - 1 if r_attr and r_attr.isdigit() else sheet_rows - 1

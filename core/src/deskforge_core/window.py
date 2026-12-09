@@ -43,6 +43,10 @@ class CoreBridge:
         """Bind the active pywebview window once created."""
         self._window = window
 
+    def cleanup(self) -> None:
+        """Release any open stores or background resources when the window closes."""
+        return None
+
     def set_window_title(self, title: str) -> bool:
         """Update the native window title if attached."""
         if self._window is None:
@@ -410,5 +414,53 @@ def run_window(
         text_select=True,
     )
     bridge.attach_window(window)
+    if hasattr(window, "events") and hasattr(window.events, "closed"):
+        window.events.closed += bridge.cleanup
     debug = os.environ.get("DESKFORGE_DEBUG") == "1"
-    webview.start(func=_configure_gtk_webview, args=(window, app_id, icon_path), debug=debug)
+    try:
+        webview.start(func=_configure_gtk_webview, args=(window, app_id, icon_path), debug=debug)
+    finally:
+        cleanup_after_window_exit(bridge)
+
+
+def cleanup_after_window_exit(
+    bridge: CoreBridge,
+    *,
+    force_exit_grace_s: float = 0.25,
+    shutdown_logging: bool = True,
+) -> bool:
+    """Release bridge/HTTP state after all windows close and ensure no stray threads hang exit.
+
+    Returns True if stray non-daemon threads remained after the grace period.
+    """
+    import threading
+
+    try:
+        bridge.cleanup()
+    except Exception:
+        logger.debug("Bridge cleanup failed during shutdown", exc_info=True)
+    bridge.attach_window(None)
+
+    try:
+        import webview.http as wv_http
+
+        srv = getattr(wv_http, "global_server", None)
+        if srv is not None and hasattr(srv, "running"):
+            srv.running = False
+    except Exception:
+        pass
+
+    if shutdown_logging:
+        logging.shutdown()
+
+    main_t = threading.main_thread()
+    stray = [t for t in threading.enumerate() if t is not main_t and not t.daemon and t.is_alive()]
+    if stray and force_exit_grace_s > 0:
+        for t in stray:
+            t.join(timeout=force_exit_grace_s)
+        stray = [t for t in threading.enumerate() if t is not main_t and not t.daemon and t.is_alive()]
+
+    if stray:
+        os._exit(0)
+        return True
+    return False

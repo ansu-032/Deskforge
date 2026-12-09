@@ -106,3 +106,22 @@ def test_all_dialog_file_filters_match_pywebview_syntax() -> None:
         desc, exts = parse_file_type(pattern)
         assert desc
         assert exts
+
+
+def test_cleanup_after_window_exit_clears_bridge_and_window() -> None:
+    from deskforge_core.window import CoreBridge, cleanup_after_window_exit
+
+    cleaned: list[bool] = []
+
+    class _DummyBridge(CoreBridge):
+        def __init__(self) -> None:
+            self._window = object()
+
+        def cleanup(self) -> None:
+            cleaned.append(True)
+
+    b = _DummyBridge()
+    stray = cleanup_after_window_exit(b, force_exit_grace_s=0.0, shutdown_logging=False)
+    assert cleaned == [True]
+    assert b._window is None
+    assert stray is False

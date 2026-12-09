@@ -106,3 +106,50 @@ def test_writer_bridge_open_file_in_window_and_rollback(tmp_path: Path, monkeypa
     assert ok_res["ok"] is True
     assert ok_res["file_path"] == str(doc_path)
     assert ok_res["doc"]["content"][0]["content"][0]["text"] == "In window"
+
+
+def test_writer_bridge_unsaved_close_confirmation(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    class DummyEvents:
+        class _Sig:
+            def __init__(self) -> None:
+                self.handlers = []
+
+            def __iadd__(self, fn):
+                self.handlers.append(fn)
+                return self
+
+        def __init__(self) -> None:
+            self.closing = self._Sig()
+
+    class DummyWindow:
+        def __init__(self, answer: bool) -> None:
+            self.events = DummyEvents()
+            self.title = ""
+            self.prompts = 0
+            self.answer = answer
+
+        def set_title(self, title: str) -> None:
+            self.title = title
+
+        def create_confirmation_dialog(self, title: str, message: str) -> bool:
+            self.prompts += 1
+            return self.answer
+
+    clean_win = DummyWindow(answer=False)
+    bridge = WriterBridge()
+    bridge.attach_window(clean_win)
+    assert bridge._on_window_closing() is True
+    assert clean_win.prompts == 0
+
+    keep_win = DummyWindow(answer=False)
+    bridge.attach_window(keep_win)
+    bridge.set_dirty(True)
+    assert bridge._on_window_closing() is False
+    assert keep_win.prompts == 1
+
+    discard_win = DummyWindow(answer=True)
+    bridge.attach_window(discard_win)
+    assert bridge._on_window_closing() is True
+    assert discard_win.prompts == 1
