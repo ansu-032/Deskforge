@@ -363,7 +363,7 @@ def get_template_doc(template_id: str) -> dict[str, Any]:
                     spaceAfter="3pt",
                 ),
                 _bullets([
-                    [_text_node("Engineered a streaming spreadsheet engine capable of indexing "), _text_node("1M+ rows", bold=True), _text_node(" offline in under 4 seconds using background SQLite workers.")],
+                    [_text_node("Engineered a streaming spreadsheet engine capable of indexing "), _text_node("1M+ rows", bold=True), _text_node(" offline in under 4 seconds using local background workers.")],
                     "Designed a modular document & presentation pipeline supporting full OOXML (.docx / .pptx / .xlsx) roundtrip fidelity.",
                     "Reduced application cold-start memory footprint by 42% through lazy WebView asset initialization.",
                 ]),
@@ -557,7 +557,7 @@ def get_template_doc(template_id: str) -> dict[str, Any]:
                     ["Time", "Topic", "Owner", "Notes / Outcome"],
                     [
                         ["10:00", "Template Pack Review", "A. Patel", "Approved 10 Writer & 10 Sheets templates"],
-                        ["10:15", "Performance Benchmark Check", "R. Sharma", "1M+ row CSV loads cleanly with SQLite cache"],
+                        ["10:15", "Performance Benchmark Check", "R. Sharma", "1M+ row CSV loads smoothly with local paging"],
                         ["10:30", "Snap Store Listing & Tags", "J. Nayak", "Confirm keywords and app launcher icons"],
                     ],
                     header_bg="#4338ca",
@@ -766,7 +766,7 @@ def get_template_doc(template_id: str) -> dict[str, Any]:
                 _table(
                     ["Metric", "This Release", "Impact"],
                     [
-                        [{"text": "Spreadsheet Capacity", "bold": True}, "1,000,000+ rows", "Smooth SQLite-backed scrolling & instant search"],
+                        [{"text": "Spreadsheet Capacity", "bold": True}, "1,000,000+ rows", "Smooth high-speed scrolling & instant search"],
                         [{"text": "Starter Formats", "bold": True}, "20+ Rich Templates", "Invoices, budgets, SOPs, academic papers & dashboards"],
                         [{"text": "Format Fidelity", "bold": True}, "DOCX / XLSX / PPTX", "Matches fonts, margins, gradients & slide ratios cleanly"],
                     ],

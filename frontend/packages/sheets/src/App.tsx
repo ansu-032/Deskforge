@@ -30,6 +30,7 @@ import { coerceNumeric } from "./engine/format";
 import { recalculateWorkbook } from "./engine/formula";
 import {
   applyBorderPreset,
+  applyQuickFilterAndSort,
   applyStyleToSelection,
   autoFillCells,
   clearSelectionValues,
@@ -463,6 +464,28 @@ export function App() {
 
   const handleApplyLargeView = useCallback(
     async (query: string, filterCol: number | null, sortCol: number | null, sortAsc: boolean) => {
+      if (!activeSheet.isLargePaged) {
+        const res = applyQuickFilterAndSort(workbookRef.current, activeSheetIndex, {
+          query,
+          filterCol,
+          sortCol,
+          sortAsc,
+        });
+        commitWorkbook(res.workbook, sortCol !== null);
+        if (res.active) {
+          setLargeFilterInfo({
+            active: true,
+            matchedRows: res.matchedRows,
+            totalRows: res.totalRows,
+            sortCol,
+            sortAsc,
+          });
+        } else {
+          setLargeFilterInfo(null);
+        }
+        return;
+      }
+
       const sheetsApi = apiRef.current;
       if (!sheetsApi?.apply_large_view) return;
       setLargeFilterBusy(true);
@@ -503,12 +526,12 @@ export function App() {
           setLargeFilterInfo(null);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to filter or sort large dataset.");
+        setError(err instanceof Error ? err.message : "Failed to filter or sort spreadsheet.");
       } finally {
         setLargeFilterBusy(false);
       }
     },
-    [activeSheetIndex, activeSheet.rowCount, selection.anchor.col],
+    [activeSheetIndex, activeSheet.isLargePaged, activeSheet.rowCount, commitWorkbook, selection.anchor.col],
   );
 
   const handleVisibleRowsChange = useCallback(
@@ -1069,16 +1092,14 @@ export function App() {
           onClose={() => setFindOpen(false)}
         />
 
-        {activeSheet.isLargePaged && (
-          <LargeFilterBar
-            sheet={activeSheet}
-            activeCol={selection.anchor.col}
-            activeFilterInfo={largeFilterInfo}
-            busy={largeFilterBusy}
-            onApply={(q, fCol, sCol, sAsc) => void handleApplyLargeView(q, fCol, sCol, sAsc)}
-            onClear={() => void handleApplyLargeView("", null, null, true)}
-          />
-        )}
+        <LargeFilterBar
+          sheet={activeSheet}
+          activeCol={selection.anchor.col}
+          activeFilterInfo={largeFilterInfo}
+          busy={largeFilterBusy}
+          onApply={(q, fCol, sCol, sAsc) => void handleApplyLargeView(q, fCol, sCol, sAsc)}
+          onClear={() => void handleApplyLargeView("", null, null, true)}
+        />
 
         {recoveryDraft && (
           <div className="df-recovery-banner" role="status">

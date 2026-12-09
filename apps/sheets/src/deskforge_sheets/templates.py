@@ -635,7 +635,7 @@ def _build_project_timeline_workbook() -> dict[str, Any]:
     )
     tasks = [
         ("T-01", "Core UI", "Unified theme toggle & icons", "A. Patel", "High", "2026-12-01", "2026-12-04", "12", "11", "1"),
-        ("T-02", "Sheets", "SQLite 1M row streaming", "R. Sharma", "High", "2026-12-02", "2026-12-06", "24", "22", "1"),
+        ("T-02", "Sheets", "1M+ row high-speed streaming", "R. Sharma", "High", "2026-12-02", "2026-12-06", "24", "22", "1"),
         ("T-03", "Writer", "DOCX docDefaults fidelity", "S. Gupta", "High", "2026-12-05", "2026-12-09", "16", "15", "1"),
         ("T-04", "Slides", "PPTX layout & richParagraphs", "J. Nayak", "High", "2026-12-06", "2026-12-09", "20", "18", "1"),
         ("T-05", "Templates", "Rich Writer & Sheets templates", "A. Patel", "Medium", "2026-12-08", "2026-12-10", "14", "10", "0.75"),

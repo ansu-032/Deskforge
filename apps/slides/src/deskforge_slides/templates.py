@@ -209,7 +209,7 @@ def get_template_deck(template_id: str) -> dict[str, Any]:
                     _text("p2_b1_c", 88, 196, 348, 220, "Cloud suites lock files behind subscriptions\nSlow browser tabs freeze on 100K+ rows\nConfidential drafts transmitted externally", size=16, color="#374151", list_style="bullet"),
                     _shape("p2_box2", 496, 124, 400, 336, fill="#eff6ff", stroke="#1d5bd6", stroke_w=2),
                     _text("p2_b2_t", 520, 146, 352, 38, "Our Local-First Engine", size=20, bold=True, color="#1d4ed8"),
-                    _text("p2_b2_c", 520, 196, 352, 220, "100% local files with crash recovery\nSQLite streaming handles 1M+ rows smoothly\nNative DOCX, XLSX, PPTX & PDF parity", size=16, color="#1f2937", list_style="bullet"),
+                    _text("p2_b2_c", 520, 196, 352, 220, "100% local files with crash recovery\nHigh-speed engine handles 1M+ rows smoothly\nNative DOCX, XLSX, PPTX & PDF parity", size=16, color="#1f2937", list_style="bullet"),
                 ],
             },
             {
@@ -283,7 +283,7 @@ def get_template_deck(template_id: str) -> dict[str, Any]:
                     _text("s2_title", 64, 44, 832, 54, "Completed & Up Next", size=28, bold=True),
                     _shape("s2_left", 64, 122, 396, 336, fill="#f0fdf4", stroke="#86efac", stroke_w=1),
                     _text("s2_lt", 84, 142, 356, 36, "Shipped This Week", size=18, bold=True, color="#15803d"),
-                    _text("s2_lc", 84, 188, 356, 220, "1M+ row SQLite filtering & sorting\nVisual Sheet chart editor & preview\nDOCX & PPTX layout fidelity pack", size=16, color="#334155", list_style="bullet"),
+                    _text("s2_lc", 84, 188, 356, 220, "1M+ row high-speed filtering & sorting\nVisual Sheet chart editor & preview\nDOCX & PPTX layout fidelity pack", size=16, color="#334155", list_style="bullet"),
                     _shape("s2_right", 496, 122, 400, 336, fill="#eff6ff", stroke="#93c5fd", stroke_w=1),
                     _text("s2_rt", 516, 142, 360, 36, "Up Next", size=18, bold=True, color="#1d5bd6"),
                     _text("s2_rc", 516, 188, 360, 220, "Full desktop QA across Ubuntu 24.04\nPackage Snap Store v1.1 artifact\nPublish release changelog notes", size=16, color="#334155", list_style="bullet"),
@@ -411,7 +411,7 @@ def get_template_deck(template_id: str) -> dict[str, Any]:
                 "elements": [
                     _text("l3_t", 64, 44, 832, 54, "Layered Engine Pipeline", size=28, bold=True, color="#134e4a"),
                     _shape("l3_a", 64, 168, 236, 150, fill="#f0fdfa", stroke="#0d9488", stroke_w=2, text="1. File Layer\nStreaming ZIP / XML Reader", text_color="#134e4a", size=17, bold=True),
-                    _shape("l3_b", 362, 168, 236, 150, fill="#eff6ff", stroke="#2563eb", stroke_w=2, text="2. Index Store\nSQLite Row-Paged Cache", text_color="#1e3a8a", size=17, bold=True),
+                    _shape("l3_b", 362, 168, 236, 150, fill="#eff6ff", stroke="#2563eb", stroke_w=2, text="2. Index Store\nIndexed Row-Paged Cache", text_color="#1e3a8a", size=17, bold=True),
                     _shape("l3_c", 660, 168, 236, 150, fill="#fefce8", stroke="#ca8a04", stroke_w=2, text="3. Canvas UI\nVirtualized Viewport Grid", text_color="#854d0e", size=17, bold=True),
                 ],
             },
@@ -431,7 +431,7 @@ def get_template_deck(template_id: str) -> dict[str, Any]:
                         [
                             ["Approach", "Startup Latency", "Max Practical Rows", "Offline Capability"],
                             ["In-Memory JSON", "Fast (<50ms)", "~25,000 rows", "Full"],
-                            ["SQLite Row-Paged", "Fast (<2s)", "1,000,000+ rows", "Full"],
+                            ["Indexed Row-Paged", "Fast (<2s)", "1,000,000+ rows", "Full"],
                             ["Cloud Spreadsheets", "Network Dependent", "Account Cap", "Limited"],
                         ],
                         header_fill="#99f6e4",

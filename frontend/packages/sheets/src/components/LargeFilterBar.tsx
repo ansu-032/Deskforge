@@ -63,9 +63,7 @@ export function LargeFilterBar({
   }
 
   return (
-    <div className="df-large-filter-bar" role="region" aria-label="Large dataset search and filter">
-      <span className="df-large-pill">1M+ SQLite Mode</span>
-
+    <div className="df-large-filter-bar" role="region" aria-label="Quick search, filter, and sort">
       <select
         className="df-large-select"
         aria-label="Filter column"
@@ -83,7 +81,7 @@ export function LargeFilterBar({
       <input
         type="text"
         className="df-large-input"
-        placeholder="Filter rows across entire dataset..."
+        placeholder="Filter rows by text..."
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {

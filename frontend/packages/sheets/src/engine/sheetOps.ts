@@ -698,6 +698,96 @@ export function setColumnFilterValues(
   );
 }
 
+export function applyQuickFilterAndSort(
+  wb: WorkbookData,
+  sheetIdx: number,
+  options: { query: string; filterCol: number | null; sortCol: number | null; sortAsc: boolean },
+): { workbook: WorkbookData; active: boolean; matchedRows: number; totalRows: number } {
+  const sheet = wb.sheets[sheetIdx];
+  if (!sheet) {
+    return { workbook: wb, active: false, matchedRows: 0, totalRows: 0 };
+  }
+
+  let maxDataRow = 0;
+  let maxDataCol = 0;
+  for (const [k, cell] of Object.entries(sheet.cells)) {
+    if (!cell || (cell.raw === "" && cell.value === "")) continue;
+    const coord = parseCellKey(k);
+    if (!coord) continue;
+    maxDataRow = Math.max(maxDataRow, coord.row);
+    maxDataCol = Math.max(maxDataCol, coord.col);
+  }
+
+  let nextWb = wb;
+  if (options.sortCol !== null && maxDataRow >= 1) {
+    nextWb = sortSelectionByColumn(
+      nextWb,
+      sheetIdx,
+      {
+        anchor: { row: 1, col: 0 },
+        focus: { row: maxDataRow, col: maxDataCol },
+      },
+      options.sortAsc,
+      options.sortCol,
+    );
+  }
+
+  const trimmed = options.query.trim().toLowerCase();
+  const nextSheet = nextWb.sheets[sheetIdx] ?? sheet;
+  const totalDataRows = Math.max(0, maxDataRow);
+
+  if (!trimmed) {
+    const clearedWb = updateActiveSheet(
+      nextWb,
+      sheetIdx,
+      (s) => ({ ...s, hiddenRows: [] }),
+      options.sortCol !== null,
+    );
+    return {
+      workbook: clearedWb,
+      active: options.sortCol !== null,
+      matchedRows: maxDataRow + 1,
+      totalRows: maxDataRow + 1,
+    };
+  }
+
+  const hidden: number[] = [];
+  let matchedData = 0;
+  for (let r = 1; r <= maxDataRow; r += 1) {
+    const startC = options.filterCol !== null ? options.filterCol : 0;
+    const endC = options.filterCol !== null ? options.filterCol : maxDataCol;
+    let rowMatch = false;
+    for (let c = startC; c <= endC; c += 1) {
+      const cell = nextSheet.cells[cellKey(r, c)];
+      if (!cell) continue;
+      const disp = formatDisplayValue(cell.value, cell.style?.numberFormat).toLowerCase();
+      const raw = (cell.raw ?? "").toLowerCase();
+      if (disp.includes(trimmed) || raw.includes(trimmed)) {
+        rowMatch = true;
+        break;
+      }
+    }
+    if (rowMatch) {
+      matchedData += 1;
+    } else {
+      hidden.push(r);
+    }
+  }
+
+  const filteredWb = updateActiveSheet(
+    nextWb,
+    sheetIdx,
+    (s) => ({ ...s, hiddenRows: hidden }),
+    options.sortCol !== null,
+  );
+  return {
+    workbook: filteredWb,
+    active: true,
+    matchedRows: 1 + matchedData,
+    totalRows: 1 + totalDataRows,
+  };
+}
+
 export function evaluateConditionalStyle(
   rules: ConditionalRule[] | undefined,
   row: number,

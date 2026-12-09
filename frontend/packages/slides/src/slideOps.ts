@@ -238,7 +238,7 @@ export function makeDefaultTableElement(): TableElement {
     rows: [
       ["Feature", "Owner", "Status"],
       ["Slides Editor", "Core UI", "Ready"],
-      ["PPTX Export", "Python", "Done"],
+      ["PPTX Export", "Built-in", "Done"],
     ],
     headerRow: true,
     headerFill: "#e2e8f0",
