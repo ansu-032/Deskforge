@@ -108,6 +108,139 @@ def test_pptx_roundtrip_text_shapes_image_and_notes(tmp_path: Path) -> None:
     assert len(base64.b64decode(raw_b64)) > 0
 
 
+def test_pptx_roundtrip_tables_shapes_rotation_valign_and_footer(tmp_path: Path) -> None:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    target = tmp_path / "rich.pptx"
+    deck = {
+        "width": 960,
+        "height": 540,
+        "activeSlideIndex": 0,
+        "footer": {"showSlideNumber": True, "text": "Deskforge Confidential", "color": "#475569"},
+        "slides": [
+            {
+                "id": "s1",
+                "background": "#ffffff",
+                "notes": "",
+                "elements": [
+                    {
+                        "id": "t_middle",
+                        "type": "text",
+                        "x": 50,
+                        "y": 40,
+                        "w": 400,
+                        "h": 80,
+                        "rotation": 15,
+                        "text": "Centered Vertically\nSecond Bullet",
+                        "fontFamily": "Inter",
+                        "fontSize": 20,
+                        "bold": False,
+                        "italic": False,
+                        "underline": False,
+                        "color": "#0f172a",
+                        "align": "left",
+                        "valign": "middle",
+                        "listStyle": "bullet",
+                    },
+                    {
+                        "id": "shp_arrow",
+                        "type": "shape",
+                        "shapeKind": "arrow",
+                        "x": 480,
+                        "y": 50,
+                        "w": 180,
+                        "h": 70,
+                        "rotation": 0,
+                        "text": "Next",
+                        "fontFamily": "Inter",
+                        "fontSize": 14,
+                        "bold": True,
+                        "italic": False,
+                        "underline": False,
+                        "color": "#ffffff",
+                        "align": "center",
+                        "valign": "middle",
+                        "listStyle": "none",
+                        "fill": "#1d5bd6",
+                        "stroke": "#1e3a8a",
+                        "strokeWidth": 2,
+                    },
+                    {
+                        "id": "shp_line",
+                        "type": "shape",
+                        "shapeKind": "line",
+                        "x": 50,
+                        "y": 150,
+                        "w": 600,
+                        "h": 20,
+                        "text": "",
+                        "fontFamily": "Inter",
+                        "fontSize": 14,
+                        "bold": False,
+                        "italic": False,
+                        "underline": False,
+                        "color": "#111827",
+                        "align": "center",
+                        "listStyle": "none",
+                        "fill": "",
+                        "stroke": "#ea580c",
+                        "strokeWidth": 3,
+                    },
+                    {
+                        "id": "tbl_1",
+                        "type": "table",
+                        "x": 60,
+                        "y": 200,
+                        "w": 640,
+                        "h": 180,
+                        "rows": [["Metric", "Value"], ["Latency", "12ms"]],
+                        "headerRow": True,
+                        "headerFill": "#cbd5e1",
+                        "fill": "#ffffff",
+                        "stroke": "#94a3b8",
+                        "color": "#111827",
+                        "fontSize": 14,
+                    },
+                ],
+            }
+        ],
+    }
+
+    write_pptx(deck, target)
+    loaded = read_pptx(target)
+    els = loaded["slides"][0]["elements"]
+
+    txt = next(el for el in els if el["type"] == "text" and "Centered Vertically" in el["text"])
+    assert txt["valign"] == "middle"
+    assert txt["listStyle"] == "bullet"
+    assert txt["rotation"] == pytest.approx(15.0, abs=0.5)
+
+    arrow = next(el for el in els if el["type"] == "shape" and el["shapeKind"] == "arrow")
+    assert arrow["fill"] == "#1d5bd6"
+
+    line = next(el for el in els if el["type"] == "shape" and el["shapeKind"] == "line")
+    assert line["stroke"] == "#ea580c"
+
+    tbl = next(el for el in els if el["type"] == "table")
+    assert tbl["rows"] == [["Metric", "Value"], ["Latency", "12ms"]]
+
+    footer_box = next(el for el in els if el["type"] == "text" and "Deskforge Confidential" in el["text"])
+    assert "1" in footer_box["text"]
+
+    # Also verify GroupShape flattening
+    grouped_path = tmp_path / "grouped.pptx"
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    grp = s.shapes.add_group_shape()
+    tb = grp.shapes.add_textbox(Inches(1), Inches(1), Inches(3), Inches(1))
+    tb.text_frame.text = "Inside Group"
+    prs.save(str(grouped_path))
+
+    grouped_loaded = read_pptx(grouped_path)
+    assert any("Inside Group" in el.get("text", "") for el in grouped_loaded["slides"][0]["elements"])
+
+
 def test_read_pptx_rejects_missing_and_oversized_files(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         read_pptx(tmp_path / "missing.pptx")

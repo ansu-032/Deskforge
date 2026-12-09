@@ -67,6 +67,8 @@ export function SlideThumbnails({
                           top: el.y,
                           width: el.w,
                           height: el.h,
+                          opacity: el.opacity ?? 1,
+                          transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
                         }}
                       >
                         <SlideElementView element={el} />

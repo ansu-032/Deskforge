@@ -1,21 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from "../slideOps";
-import type { SlideData } from "../types";
+import type { DeckFooterConfig, SlideData } from "../types";
 import { SlideElementView } from "./SlideElementView";
 
 interface PresenterOverlayProps {
   slides: SlideData[];
   initialIndex: number;
+  footer?: DeckFooterConfig;
   onClose: () => void;
 }
 
-export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOverlayProps) {
+function formatTimer(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export function PresenterOverlay({
+  slides,
+  initialIndex,
+  footer,
+  onClose,
+}: PresenterOverlayProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [idx, setIdx] = useState(Math.max(0, Math.min(initialIndex, slides.length - 1)));
   const [showNotes, setShowNotes] = useState(false);
+  const [laserEnabled, setLaserEnabled] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [scale, setScale] = useState(1);
 
   const slide = slides[idx] ?? slides[0];
+  const transitionClass =
+    slide.transition && slide.transition !== "none" ? `df-trans-${slide.transition}` : "";
+  const showFooter = Boolean(footer?.showSlideNumber || footer?.text?.trim());
 
   useEffect(() => {
     const node = rootRef.current;
@@ -27,6 +45,11 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
         void document.exitFullscreen().catch(() => undefined);
       }
     };
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -55,6 +78,8 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
         setIdx((i) => Math.max(0, i - 1));
       } else if (e.key.toLowerCase() === "n") {
         setShowNotes((prev) => !prev);
+      } else if (e.key.toLowerCase() === "l") {
+        setLaserEnabled((prev) => !prev);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -62,13 +87,24 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
   }, [slides.length, onClose]);
 
   return (
-    <div ref={rootRef} className="df-presenter-backdrop" role="dialog" aria-label="Slideshow presenter">
+    <div
+      ref={rootRef}
+      className={`df-presenter-backdrop ${laserEnabled ? "is-laser-active" : ""}`}
+      role="dialog"
+      aria-label="Slideshow presenter"
+      onMouseMove={(e) => {
+        if (laserEnabled) setLaserPos({ x: e.clientX, y: e.clientY });
+      }}
+    >
       <div
         className="df-presenter-stage-wrap"
-        onClick={() => setIdx((i) => Math.min(slides.length - 1, i + 1))}
+        onClick={() => {
+          if (!laserEnabled) setIdx((i) => Math.min(slides.length - 1, i + 1));
+        }}
       >
         <div
-          className="df-slide-canvas"
+          key={slide.id}
+          className={`df-slide-canvas ${transitionClass}`}
           style={{
             width: CANVAS_WIDTH,
             height: CANVAS_HEIGHT,
@@ -86,13 +122,30 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
                 top: el.y,
                 width: el.w,
                 height: el.h,
+                opacity: el.opacity ?? 1,
+                transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
               }}
             >
               <SlideElementView element={el} />
             </div>
           ))}
+
+          {showFooter && (
+            <div className="df-slide-footer-bar" style={{ color: footer?.color || "#64748b" }}>
+              <span>{footer?.text || ""}</span>
+              {footer?.showSlideNumber && <span>{idx + 1}</span>}
+            </div>
+          )}
         </div>
       </div>
+
+      {laserEnabled && laserPos && (
+        <div
+          className="df-presenter-laser-dot"
+          style={{ left: laserPos.x, top: laserPos.y }}
+          aria-hidden="true"
+        />
+      )}
 
       {showNotes && slide.notes && (
         <div className="df-presenter-notes" onClick={(e) => e.stopPropagation()}>
@@ -101,6 +154,9 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
       )}
 
       <div className="df-presenter-hud" onClick={(e) => e.stopPropagation()}>
+        <span className="df-presenter-timer" title="Elapsed time — click to reset" onClick={() => setElapsedSec(0)}>
+          {formatTimer(elapsedSec)}
+        </span>
         <button
           type="button"
           className="df-presenter-btn"
@@ -122,10 +178,17 @@ export function PresenterOverlay({ slides, initialIndex, onClose }: PresenterOve
         </button>
         <button
           type="button"
-          className="df-presenter-btn"
+          className={`df-presenter-btn ${laserEnabled ? "is-active" : ""}`}
+          onClick={() => setLaserEnabled((prev) => !prev)}
+        >
+          Laser (L)
+        </button>
+        <button
+          type="button"
+          className={`df-presenter-btn ${showNotes ? "is-active" : ""}`}
           onClick={() => setShowNotes((prev) => !prev)}
         >
-          {showNotes ? "Hide Notes" : "Notes (N)"}
+          Notes (N)
         </button>
         <button type="button" className="df-presenter-btn" onClick={onClose}>
           Exit (Esc)

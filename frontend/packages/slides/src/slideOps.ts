@@ -1,10 +1,12 @@
 import type {
+  AlignOperation,
   DeckData,
   ShapeElement,
   ShapeKind,
   SlideData,
   SlideElement,
   SlideLayoutPreset,
+  TableElement,
   TextElement,
 } from "./types";
 
@@ -37,6 +39,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
         underline: false,
         color: "#111827",
         align: "center",
+        valign: "middle",
         listStyle: "none",
       },
       {
@@ -54,6 +57,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
         underline: false,
         color: "#4b5563",
         align: "center",
+        valign: "top",
         listStyle: "none",
       },
     ];
@@ -76,6 +80,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
         underline: false,
         color: "#111827",
         align: "left",
+        valign: "top",
         listStyle: "none",
       },
       {
@@ -93,6 +98,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
         underline: false,
         color: "#1f2937",
         align: "left",
+        valign: "top",
         listStyle: "bullet",
         fill: "#f8fafc",
         stroke: "#cbd5e1",
@@ -113,6 +119,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
         underline: false,
         color: "#1f2937",
         align: "left",
+        valign: "top",
         listStyle: "bullet",
         fill: "#f8fafc",
         stroke: "#cbd5e1",
@@ -137,6 +144,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
       underline: false,
       color: "#111827",
       align: "left",
+      valign: "top",
       listStyle: "none",
     },
     {
@@ -154,6 +162,7 @@ export function createLayoutElements(preset: SlideLayoutPreset, prefix: string):
       underline: false,
       color: "#1f2937",
       align: "left",
+      valign: "top",
       listStyle: "bullet",
     },
   ];
@@ -165,6 +174,7 @@ export function createSlide(preset: SlideLayoutPreset = "titleContent", backgrou
     id,
     background,
     notes: "",
+    transition: "none",
     elements: createLayoutElements(preset, id),
   };
 }
@@ -185,19 +195,22 @@ export function makeDefaultTextElement(): TextElement {
     underline: false,
     color: "#111827",
     align: "left",
+    valign: "top",
     listStyle: "none",
   };
 }
 
 export function makeDefaultShapeElement(shapeKind: ShapeKind): ShapeElement {
+  const isLine = shapeKind === "line";
+  const isSquare = shapeKind === "ellipse" || shapeKind === "diamond" || shapeKind === "star";
   return {
     id: nextId("shp"),
     type: "shape",
     shapeKind,
     x: 280,
-    y: 170,
-    w: shapeKind === "ellipse" ? 200 : 280,
-    h: shapeKind === "ellipse" ? 200 : 150,
+    y: isLine ? 250 : 170,
+    w: isLine ? 340 : isSquare ? 180 : 260,
+    h: isLine ? 24 : isSquare ? 180 : 140,
     text: "",
     fontFamily: "Inter",
     fontSize: 16,
@@ -206,11 +219,44 @@ export function makeDefaultShapeElement(shapeKind: ShapeKind): ShapeElement {
     underline: false,
     color: "#1e3a8a",
     align: "center",
+    valign: "middle",
     listStyle: "none",
-    fill: "#dbeafe",
+    fill: isLine ? "" : "#dbeafe",
     stroke: "#1d5bd6",
-    strokeWidth: 2,
+    strokeWidth: isLine ? 3 : 2,
   };
+}
+
+export function makeDefaultTableElement(): TableElement {
+  return {
+    id: nextId("tbl"),
+    type: "table",
+    x: 120,
+    y: 140,
+    w: 700,
+    h: 220,
+    rows: [
+      ["Feature", "Owner", "Status"],
+      ["Slides Editor", "Core UI", "Ready"],
+      ["PPTX Export", "Python", "Done"],
+    ],
+    headerRow: true,
+    headerFill: "#e2e8f0",
+    fill: "#ffffff",
+    stroke: "#cbd5e1",
+    color: "#111827",
+    fontSize: 14,
+  };
+}
+
+export function cloneElementsWithOffset(elements: SlideElement[], offsetPx = 18): SlideElement[] {
+  return elements.map((el) => {
+    const copy = JSON.parse(JSON.stringify(el)) as SlideElement;
+    copy.id = nextId("el");
+    copy.x = Math.min(CANVAS_WIDTH - 40, el.x + offsetPx);
+    copy.y = Math.min(CANVAS_HEIGHT - 30, el.y + offsetPx);
+    return copy;
+  });
 }
 
 export function updateSlideAt(
@@ -234,6 +280,80 @@ export function updateElementOnSlide(
     ...slide,
     elements: slide.elements.map((el) => (el.id === elementId ? updater(el) : el)),
   }));
+}
+
+export function updateElementsOnSlide(
+  deck: DeckData,
+  slideIdx: number,
+  elementIds: string[],
+  updater: (el: SlideElement) => SlideElement,
+): DeckData {
+  const idSet = new Set(elementIds);
+  return updateSlideAt(deck, slideIdx, (slide) => ({
+    ...slide,
+    elements: slide.elements.map((el) => (idSet.has(el.id) ? updater(el) : el)),
+  }));
+}
+
+export function alignElementsOnSlide(
+  slide: SlideData,
+  selectedIds: string[],
+  op: AlignOperation,
+): SlideData {
+  const idSet = new Set(selectedIds);
+  const targets = slide.elements.filter((el) => idSet.has(el.id));
+  if (targets.length === 0) return slide;
+
+  // Single selected element aligns relative to the 960x540 slide stage
+  const singleMode = targets.length === 1;
+  const minX = singleMode ? 0 : Math.min(...targets.map((e) => e.x));
+  const maxX = singleMode ? CANVAS_WIDTH : Math.max(...targets.map((e) => e.x + e.w));
+  const minY = singleMode ? 0 : Math.min(...targets.map((e) => e.y));
+  const maxY = singleMode ? CANVAS_HEIGHT : Math.max(...targets.map((e) => e.y + e.h));
+
+  const nextPos = new Map<string, { x: number; y: number }>();
+
+  if (op === "distH" && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.x - b.x);
+    const totalW = sorted.reduce((acc, el) => acc + el.w, 0);
+    const span = sorted[sorted.length - 1].x + sorted[sorted.length - 1].w - sorted[0].x;
+    const gap = (span - totalW) / (sorted.length - 1);
+    let cursor = sorted[0].x;
+    sorted.forEach((el) => {
+      nextPos.set(el.id, { x: Math.round(cursor), y: el.y });
+      cursor += el.w + gap;
+    });
+  } else if (op === "distV" && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.y - b.y);
+    const totalH = sorted.reduce((acc, el) => acc + el.h, 0);
+    const span = sorted[sorted.length - 1].y + sorted[sorted.length - 1].h - sorted[0].y;
+    const gap = (span - totalH) / (sorted.length - 1);
+    let cursor = sorted[0].y;
+    sorted.forEach((el) => {
+      nextPos.set(el.id, { x: el.x, y: Math.round(cursor) });
+      cursor += el.h + gap;
+    });
+  } else {
+    targets.forEach((el) => {
+      let x = el.x;
+      let y = el.y;
+      if (op === "left") x = minX;
+      else if (op === "center") x = Math.round((minX + maxX) / 2 - el.w / 2);
+      else if (op === "right") x = Math.round(maxX - el.w);
+      else if (op === "top") y = minY;
+      else if (op === "middle") y = Math.round((minY + maxY) / 2 - el.h / 2);
+      else if (op === "bottom") y = Math.round(maxY - el.h);
+      nextPos.set(el.id, { x, y });
+    });
+  }
+
+  return {
+    ...slide,
+    elements: slide.elements.map((el) => {
+      const p = nextPos.get(el.id);
+      return p ? { ...el, x: p.x, y: p.y } : el;
+    }),
+  };
 }
 
 export function addSlideAfter(
@@ -281,6 +401,14 @@ export function moveSlide(deck: DeckData, fromIdx: number, delta: number): DeckD
   return { ...deck, activeSlideIndex: toIdx, slides: copy };
 }
 
+export function moveSlideTo(deck: DeckData, fromIdx: number, toIdx: number): DeckData {
+  if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || toIdx >= deck.slides.length) return deck;
+  const copy = [...deck.slides];
+  const [item] = copy.splice(fromIdx, 1);
+  copy.splice(toIdx, 0, item);
+  return { ...deck, activeSlideIndex: toIdx, slides: copy };
+}
+
 export function reorderElement(
   deck: DeckData,
   slideIdx: number,
@@ -297,4 +425,36 @@ export function reorderElement(
     copy.splice(targetIdx, 0, item);
     return { ...slide, elements: copy };
   });
+}
+
+export function mutateTableElement(
+  table: TableElement,
+  action:
+    | { type: "cell"; row: number; col: number; value: string }
+    | { type: "addRow" }
+    | { type: "deleteRow" }
+    | { type: "addCol" }
+    | { type: "deleteCol" },
+): TableElement {
+  if (action.type === "cell") {
+    return {
+      ...table,
+      rows: table.rows.map((r, rIdx) =>
+        rIdx === action.row ? r.map((v, cIdx) => (cIdx === action.col ? action.value : v)) : r,
+      ),
+    };
+  }
+  const cols = table.rows[0]?.length ?? 1;
+  if (action.type === "addRow") {
+    return { ...table, rows: [...table.rows, Array.from({ length: cols }, () => "")] };
+  }
+  if (action.type === "deleteRow") {
+    if (table.rows.length <= 1) return table;
+    return { ...table, rows: table.rows.slice(0, -1) };
+  }
+  if (action.type === "addCol") {
+    return { ...table, rows: table.rows.map((r, idx) => [...r, idx === 0 ? `Col ${cols + 1}` : ""]) };
+  }
+  if (cols <= 1) return table;
+  return { ...table, rows: table.rows.map((r) => r.slice(0, -1)) };
 }

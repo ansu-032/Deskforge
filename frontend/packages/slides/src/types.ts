@@ -1,9 +1,29 @@
 import type { PywebviewApi } from "@deskforge/core-ui";
 
-export type ShapeKind = "rect" | "rounded" | "ellipse";
+export type ShapeKind =
+  | "rect"
+  | "rounded"
+  | "ellipse"
+  | "triangle"
+  | "arrow"
+  | "diamond"
+  | "star"
+  | "line";
+
 export type TextAlign = "left" | "center" | "right";
+export type TextVerticalAlign = "top" | "middle" | "bottom";
 export type ListStyle = "none" | "bullet" | "number";
 export type SlideLayoutPreset = "title" | "titleContent" | "twoColumn" | "blank";
+export type SlideTransition = "none" | "fade" | "slide" | "zoom";
+export type AlignOperation =
+  | "left"
+  | "center"
+  | "right"
+  | "top"
+  | "middle"
+  | "bottom"
+  | "distH"
+  | "distV";
 
 export interface SlideElementBase {
   id: string;
@@ -11,6 +31,8 @@ export interface SlideElementBase {
   y: number;
   w: number;
   h: number;
+  rotation?: number;
+  opacity?: number;
 }
 
 export interface TextElement extends SlideElementBase {
@@ -23,6 +45,7 @@ export interface TextElement extends SlideElementBase {
   underline: boolean;
   color: string;
   align: TextAlign;
+  valign?: TextVerticalAlign;
   listStyle: ListStyle;
   fill?: string;
   stroke?: string;
@@ -40,6 +63,7 @@ export interface ShapeElement extends SlideElementBase {
   underline: boolean;
   color: string;
   align: TextAlign;
+  valign?: TextVerticalAlign;
   listStyle: ListStyle;
   fill: string;
   stroke: string;
@@ -52,19 +76,38 @@ export interface ImageElement extends SlideElementBase {
   alt: string;
 }
 
-export type SlideElement = TextElement | ShapeElement | ImageElement;
+export interface TableElement extends SlideElementBase {
+  type: "table";
+  rows: string[][];
+  headerRow: boolean;
+  headerFill: string;
+  fill: string;
+  stroke: string;
+  color: string;
+  fontSize: number;
+}
+
+export type SlideElement = TextElement | ShapeElement | ImageElement | TableElement;
 
 export interface SlideData {
   id: string;
   background: string;
   notes: string;
+  transition?: SlideTransition;
   elements: SlideElement[];
+}
+
+export interface DeckFooterConfig {
+  showSlideNumber: boolean;
+  text: string;
+  color: string;
 }
 
 export interface DeckData {
   width: number;
   height: number;
   activeSlideIndex: number;
+  footer?: DeckFooterConfig;
   slides: SlideData[];
 }
 

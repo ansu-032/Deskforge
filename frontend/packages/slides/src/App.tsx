@@ -11,25 +11,34 @@ import {
 } from "@deskforge/core-ui";
 import { PresenterOverlay } from "./components/PresenterOverlay";
 import { SlideCanvas } from "./components/SlideCanvas";
+import { SlideContextMenu, type SlideContextMenuState } from "./components/SlideContextMenu";
 import { SlideElementView } from "./components/SlideElementView";
+import { SlideGridModal } from "./components/SlideGridModal";
 import { SlidesToolbar } from "./components/SlidesToolbar";
 import { SlideThumbnails } from "./components/SlideThumbnails";
 import {
   addSlideAfter,
+  alignElementsOnSlide,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  cloneElementsWithOffset,
   createSlide,
   deleteSlideAt,
   duplicateSlideAt,
   makeDefaultShapeElement,
+  makeDefaultTableElement,
   makeDefaultTextElement,
   moveSlide,
+  moveSlideTo,
+  mutateTableElement,
   nextId,
   reorderElement,
   updateElementOnSlide,
   updateSlideAt,
 } from "./slideOps";
+import { applyThemeToDeck } from "./themes";
 import type {
+  AlignOperation,
   DeckData,
   ShapeKind,
   SlideData,
@@ -37,12 +46,14 @@ import type {
   SlideLayoutPreset,
   SlidesBridgeApi,
   SlidesRecoveryDraft,
+  SlideTransition,
 } from "./types";
 
 const INITIAL_DECK: DeckData = {
   width: CANVAS_WIDTH,
   height: CANVAS_HEIGHT,
   activeSlideIndex: 0,
+  footer: { showSlideNumber: false, text: "", color: "#64748b" },
   slides: [createSlide("title")],
 };
 
@@ -53,8 +64,11 @@ export function App() {
   const [deck, setDeck] = useState<DeckData>(INITIAL_DECK);
   const [undoStack, setUndoStack] = useState<DeckData[]>([]);
   const [redoStack, setRedoStack] = useState<DeckData[]>([]);
-  const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingElementId, setEditingElementId] = useState<string | null>(null);
+  const [clipboardElements, setClipboardElements] = useState<SlideElement[]>([]);
+  const [contextMenu, setContextMenu] = useState<SlideContextMenuState | null>(null);
+  const [gridSorterOpen, setGridSorterOpen] = useState<boolean>(false);
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
@@ -78,10 +92,10 @@ export function App() {
   const activeSlideIndex = Math.max(0, Math.min(deck.activeSlideIndex, deck.slides.length - 1));
   const activeSlide = deck.slides[activeSlideIndex] ?? INITIAL_DECK.slides[0];
 
-  const selectedElement = useMemo(
-    () => activeSlide.elements.find((el) => el.id === selectedElementId) ?? null,
-    [activeSlide.elements, selectedElementId],
-  );
+  const selectedElements = useMemo(() => {
+    const idSet = new Set(selectedIds);
+    return activeSlide.elements.filter((el) => idSet.has(el.id));
+  }, [activeSlide.elements, selectedIds]);
 
   const markDirty = useCallback(() => {
     setIsDirty(true);
@@ -221,7 +235,7 @@ export function App() {
     setFilePath(loaded.file_path);
     setFileName(loaded.file_name);
     setDeck(loaded.deck);
-    setSelectedElementId(null);
+    setSelectedIds([]);
     setEditingElementId(null);
     setUndoStack([]);
     setRedoStack([]);
@@ -252,6 +266,7 @@ export function App() {
     setRedoStack((s) => [...s.slice(-49), deckRef.current]);
     setDeck(prev);
     setEditingElementId(null);
+    setSelectedIds([]);
     markDirty();
   }, [undoStack, markDirty]);
 
@@ -262,6 +277,7 @@ export function App() {
     setUndoStack((s) => [...s.slice(-49), deckRef.current]);
     setDeck(next);
     setEditingElementId(null);
+    setSelectedIds([]);
     markDirty();
   }, [redoStack, markDirty]);
 
@@ -289,24 +305,60 @@ export function App() {
         elements: [...slide.elements, imgEl],
       })),
     );
-    setSelectedElementId(imgEl.id);
+    setSelectedIds([imgEl.id]);
   }, [api, activeSlideIndex, commitDeck]);
 
   const handleDeleteSelected = useCallback(() => {
-    if (!selectedElementId) return;
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
     commitDeck(
       updateSlideAt(deckRef.current, activeSlideIndex, (slide) => ({
         ...slide,
-        elements: slide.elements.filter((el) => el.id !== selectedElementId),
+        elements: slide.elements.filter((el) => !idSet.has(el.id)),
       })),
     );
-    setSelectedElementId(null);
+    setSelectedIds([]);
     setEditingElementId(null);
-  }, [selectedElementId, activeSlideIndex, commitDeck]);
+  }, [selectedIds, activeSlideIndex, commitDeck]);
+
+  const handleCopySelected = useCallback(() => {
+    if (selectedElements.length === 0) return;
+    setClipboardElements(JSON.parse(JSON.stringify(selectedElements)) as SlideElement[]);
+  }, [selectedElements]);
+
+  const handleCutSelected = useCallback(() => {
+    if (selectedElements.length === 0) return;
+    setClipboardElements(JSON.parse(JSON.stringify(selectedElements)) as SlideElement[]);
+    handleDeleteSelected();
+  }, [selectedElements, handleDeleteSelected]);
+
+  const handlePasteElements = useCallback(() => {
+    if (clipboardElements.length === 0) return;
+    const clones = cloneElementsWithOffset(clipboardElements, 20);
+    commitDeck(
+      updateSlideAt(deckRef.current, activeSlideIndex, (slide) => ({
+        ...slide,
+        elements: [...slide.elements, ...clones],
+      })),
+    );
+    setSelectedIds(clones.map((c) => c.id));
+  }, [clipboardElements, activeSlideIndex, commitDeck]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (selectedElements.length === 0) return;
+    const clones = cloneElementsWithOffset(selectedElements, 18);
+    commitDeck(
+      updateSlideAt(deckRef.current, activeSlideIndex, (slide) => ({
+        ...slide,
+        elements: [...slide.elements, ...clones],
+      })),
+    );
+    setSelectedIds(clones.map((c) => c.id));
+  }, [selectedElements, activeSlideIndex, commitDeck]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (presenting) return;
+      if (presenting || gridSorterOpen) return;
       const target = e.target as HTMLElement | null;
       const inInput =
         target?.tagName === "TEXTAREA" ||
@@ -325,17 +377,6 @@ export function App() {
         void handleOpen();
         return;
       }
-      if (ctrl && !inInput && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-      if (ctrl && !inInput && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
       if (e.key === "F5") {
         e.preventDefault();
         setEditingElementId(null);
@@ -344,22 +385,64 @@ export function App() {
       }
       if (inInput || editingElementId) return;
 
-      if ((e.key === "Delete" || e.key === "Backspace") && selectedElementId) {
+      if (ctrl && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        handleCopySelected();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "x") {
+        e.preventDefault();
+        handleCutSelected();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        handlePasteElements();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        handleDuplicateSelected();
+        return;
+      }
+      if (ctrl && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSelectedIds(activeSlide.elements.map((el) => el.id));
+        return;
+      }
+
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedIds.length > 0) {
         e.preventDefault();
         handleDeleteSelected();
         return;
       }
 
-      if (selectedElement && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      if (
+        selectedIds.length > 0 &&
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+      ) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 2;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        const idSet = new Set(selectedIds);
         commitDeck(
-          updateElementOnSlide(deckRef.current, activeSlideIndex, selectedElement.id, (el) => ({
-            ...el,
-            x: el.x + dx,
-            y: el.y + dy,
+          updateSlideAt(deckRef.current, activeSlideIndex, (slide) => ({
+            ...slide,
+            elements: slide.elements.map((el) =>
+              idSet.has(el.id) ? { ...el, x: el.x + dx, y: el.y + dy } : el,
+            ),
           })),
         );
       }
@@ -368,18 +451,25 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     presenting,
+    gridSorterOpen,
     editingElementId,
-    selectedElementId,
-    selectedElement,
+    selectedIds,
+    activeSlide.elements,
     activeSlideIndex,
     handleSave,
     handleSaveAs,
     handleOpen,
     handleUndo,
     handleRedo,
+    handleCopySelected,
+    handleCutSelected,
+    handlePasteElements,
+    handleDuplicateSelected,
     handleDeleteSelected,
     commitDeck,
   ]);
+
+  const showPrintFooter = Boolean(deck.footer?.showSlideNumber || deck.footer?.text?.trim());
 
   return (
     <div className="df-slides">
@@ -423,7 +513,9 @@ export function App() {
           canRedo={redoStack.length > 0}
           templates={templates}
           slideBackground={activeSlide.background || "#ffffff"}
-          selectedElement={selectedElement}
+          slideTransition={(activeSlide.transition ?? "none") as SlideTransition}
+          footer={deck.footer}
+          selectedElements={selectedElements}
           systemFonts={systemFonts}
           onNewWindow={() => void api?.open_app("slides")}
           onNewFromTemplate={(tplId) => void api?.open_app("slides", null, tplId)}
@@ -434,7 +526,7 @@ export function App() {
           onUndo={handleUndo}
           onRedo={handleRedo}
           onAddSlide={(preset: SlideLayoutPreset) => {
-            setSelectedElementId(null);
+            setSelectedIds([]);
             setEditingElementId(null);
             commitDeck(addSlideAfter(deckRef.current, activeSlideIndex, preset));
           }}
@@ -446,6 +538,35 @@ export function App() {
               })),
             )
           }
+          onChangeSlideTransition={(tr: SlideTransition) =>
+            commitDeck(
+              updateSlideAt(deckRef.current, activeSlideIndex, (s) => ({
+                ...s,
+                transition: tr,
+              })),
+            )
+          }
+          onApplyDeckTheme={(themeId) => commitDeck(applyThemeToDeck(deckRef.current, themeId))}
+          onToggleSlideNumbers={() =>
+            commitDeck({
+              ...deckRef.current,
+              footer: {
+                text: deckRef.current.footer?.text ?? "",
+                color: deckRef.current.footer?.color ?? "#64748b",
+                showSlideNumber: !(deckRef.current.footer?.showSlideNumber ?? false),
+              },
+            })
+          }
+          onChangeFooterText={(text) =>
+            commitDeck({
+              ...deckRef.current,
+              footer: {
+                showSlideNumber: deckRef.current.footer?.showSlideNumber ?? false,
+                color: deckRef.current.footer?.color ?? "#64748b",
+                text,
+              },
+            })
+          }
           onAddTextBox={() => {
             const el = makeDefaultTextElement();
             commitDeck(
@@ -454,7 +575,7 @@ export function App() {
                 elements: [...s.elements, el],
               })),
             );
-            setSelectedElementId(el.id);
+            setSelectedIds([el.id]);
             setEditingElementId(el.id);
           }}
           onAddShape={(kind: ShapeKind) => {
@@ -465,24 +586,55 @@ export function App() {
                 elements: [...s.elements, el],
               })),
             );
-            setSelectedElementId(el.id);
+            setSelectedIds([el.id]);
+          }}
+          onAddTable={() => {
+            const tbl = makeDefaultTableElement();
+            commitDeck(
+              updateSlideAt(deckRef.current, activeSlideIndex, (s) => ({
+                ...s,
+                elements: [...s.elements, tbl],
+              })),
+            );
+            setSelectedIds([tbl.id]);
           }}
           onAddImage={() => void handleAddImage()}
+          onOpenGridSorter={() => setGridSorterOpen(true)}
           onUpdateSelectedElement={(patch) => {
-            if (!selectedElementId) return;
+            if (selectedIds.length !== 1) return;
             commitDeck(
               updateElementOnSlide(
                 deckRef.current,
                 activeSlideIndex,
-                selectedElementId,
+                selectedIds[0],
                 (el) => ({ ...el, ...patch }) as SlideElement,
               ),
             );
           }}
-          onReorderSelected={(dir) => {
-            if (!selectedElementId) return;
-            commitDeck(reorderElement(deckRef.current, activeSlideIndex, selectedElementId, dir));
+          onMutateTable={(act) => {
+            if (selectedIds.length !== 1) return;
+            const targetId = selectedIds[0];
+            commitDeck(
+              updateElementOnSlide(deckRef.current, activeSlideIndex, targetId, (el) => {
+                if (el.type !== "table") return el;
+                if (act === "toggleHeader") return { ...el, headerRow: !el.headerRow };
+                return mutateTableElement(el, { type: act });
+              }),
+            );
           }}
+          onAlignSelected={(op: AlignOperation) => {
+            if (selectedIds.length === 0) return;
+            commitDeck(
+              updateSlideAt(deckRef.current, activeSlideIndex, (s) =>
+                alignElementsOnSlide(s, selectedIds, op),
+              ),
+            );
+          }}
+          onReorderSelected={(dir) => {
+            if (selectedIds.length !== 1) return;
+            commitDeck(reorderElement(deckRef.current, activeSlideIndex, selectedIds[0], dir));
+          }}
+          onDuplicateSelected={handleDuplicateSelected}
           onDeleteSelected={handleDeleteSelected}
           onStartPresent={() => {
             setEditingElementId(null);
@@ -537,22 +689,22 @@ export function App() {
           slides={deck.slides}
           activeIndex={activeSlideIndex}
           onSelectSlide={(idx) => {
-            setSelectedElementId(null);
+            setSelectedIds([]);
             setEditingElementId(null);
             setDeck((prev) => ({ ...prev, activeSlideIndex: idx }));
           }}
           onAddSlide={() => {
-            setSelectedElementId(null);
+            setSelectedIds([]);
             setEditingElementId(null);
             commitDeck(addSlideAfter(deckRef.current, activeSlideIndex, "titleContent"));
           }}
           onDuplicateSlide={(idx) => {
-            setSelectedElementId(null);
+            setSelectedIds([]);
             setEditingElementId(null);
             commitDeck(duplicateSlideAt(deckRef.current, idx));
           }}
           onDeleteSlide={(idx) => {
-            setSelectedElementId(null);
+            setSelectedIds([]);
             setEditingElementId(null);
             commitDeck(deleteSlideAt(deckRef.current, idx));
           }}
@@ -564,12 +716,25 @@ export function App() {
         <main className="df-slides-center">
           <SlideCanvas
             slide={activeSlide}
-            selectedId={selectedElementId}
+            slideIndex={activeSlideIndex}
+            footer={deck.footer}
+            selectedIds={selectedIds}
             editingId={editingElementId}
             zoom={zoom}
-            onSelectElement={setSelectedElementId}
+            onSelectIds={setSelectedIds}
             onStartEditElement={setEditingElementId}
             onFinishEdit={() => setEditingElementId(null)}
+            onMoveSelected={(positions, recordHistory = false) => {
+              const map = new Map(positions.map((p) => [p.id, p]));
+              const nextDeck = updateSlideAt(deckRef.current, activeSlideIndex, (s) => ({
+                ...s,
+                elements: s.elements.map((el) => {
+                  const p = map.get(el.id);
+                  return p ? { ...el, x: p.x, y: p.y } : el;
+                }),
+              }));
+              commitDeck(nextDeck, recordHistory);
+            }}
             onUpdateElement={(id, patch, recordHistory = true) => {
               const nextDeck = updateElementOnSlide(
                 deckRef.current,
@@ -590,6 +755,7 @@ export function App() {
               setRedoStack([]);
               markDirty();
             }}
+            onContextMenu={(x, y) => setContextMenu({ x, y })}
           />
 
           <section className="df-speaker-notes" aria-label="Speaker notes">
@@ -615,7 +781,7 @@ export function App() {
 
       {/* Hidden print-only deck rendering every slide full-page for WebKit PDF export */}
       <div className="df-print-deck" aria-hidden="true">
-        {deck.slides.map((slide) => (
+        {deck.slides.map((slide, sIdx) => (
           <div
             key={slide.id}
             className="df-print-slide"
@@ -634,14 +800,62 @@ export function App() {
                   top: el.y,
                   width: el.w,
                   height: el.h,
+                  opacity: el.opacity ?? 1,
+                  transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
                 }}
               >
                 <SlideElementView element={el} />
               </div>
             ))}
+            {showPrintFooter && (
+              <div className="df-slide-footer-bar" style={{ color: deck.footer?.color || "#64748b" }}>
+                <span>{deck.footer?.text || ""}</span>
+                {deck.footer?.showSlideNumber && <span>{sIdx + 1}</span>}
+              </div>
+            )}
           </div>
         ))}
       </div>
+
+      <SlideContextMenu
+        menu={contextMenu}
+        hasSelection={selectedIds.length > 0}
+        hasClipboard={clipboardElements.length > 0}
+        onClose={() => setContextMenu(null)}
+        onCopy={handleCopySelected}
+        onCut={handleCutSelected}
+        onPaste={handlePasteElements}
+        onDuplicate={handleDuplicateSelected}
+        onReorder={(dir) => {
+          if (selectedIds.length === 1) {
+            commitDeck(reorderElement(deckRef.current, activeSlideIndex, selectedIds[0], dir));
+          }
+        }}
+        onAlign={(op) =>
+          commitDeck(
+            updateSlideAt(deckRef.current, activeSlideIndex, (s) =>
+              alignElementsOnSlide(s, selectedIds, op),
+            ),
+          )
+        }
+        onDelete={handleDeleteSelected}
+      />
+
+      <SlideGridModal
+        open={gridSorterOpen}
+        slides={deck.slides}
+        activeIndex={activeSlideIndex}
+        onSelectSlide={(idx) => {
+          setSelectedIds([]);
+          setEditingElementId(null);
+          setDeck((prev) => ({ ...prev, activeSlideIndex: idx }));
+        }}
+        onMoveSlideTo={(fromIdx, toIdx) => commitDeck(moveSlideTo(deckRef.current, fromIdx, toIdx))}
+        onAddSlide={() => commitDeck(addSlideAfter(deckRef.current, activeSlideIndex, "titleContent"))}
+        onDuplicateSlide={(idx) => commitDeck(duplicateSlideAt(deckRef.current, idx))}
+        onDeleteSlide={(idx) => commitDeck(deleteSlideAt(deckRef.current, idx))}
+        onClose={() => setGridSorterOpen(false)}
+      />
 
       <PrivacyNoticeModal
         open={privacyModalOpen}
@@ -661,6 +875,7 @@ export function App() {
         <PresenterOverlay
           slides={deck.slides}
           initialIndex={activeSlideIndex}
+          footer={deck.footer}
           onClose={() => setPresenting(false)}
         />
       )}
@@ -668,6 +883,7 @@ export function App() {
       <footer className="df-slides-statusbar">
         <span>
           Slide {activeSlideIndex + 1} of {deck.slides.length}
+          {selectedIds.length > 1 ? ` · ${selectedIds.length} selected` : ""}
         </span>
         <span className="df-slides-path">{filePath ?? "Unsaved presentation"}</span>
         <div className="df-statusbar-zoom" aria-label="Canvas zoom">

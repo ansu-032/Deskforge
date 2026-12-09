@@ -10,6 +10,7 @@ import re
 import tempfile
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 logger = logging.getLogger(__name__)
 
@@ -21,20 +22,31 @@ MAX_PPTX_BYTES = 100 * 1024 * 1024
 
 _DATA_URL_RE = re.compile(r"^data:([^;]+);base64,(.+)$", re.DOTALL)
 _HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+_A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
-def _require_pptx() -> tuple[Any, Any, Any, Any, Any, Any]:
+def _require_pptx() -> dict[str, Any]:
     try:
         from pptx import Presentation
         from pptx.dml.color import RGBColor
-        from pptx.enum.shapes import MSO_SHAPE
-        from pptx.enum.text import PP_ALIGN
+        from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+        from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
         from pptx.util import Inches, Pt
     except ImportError as exc:
         raise RuntimeError(
             "python-pptx is required to read or save .pptx presentations."
         ) from exc
-    return Presentation, RGBColor, MSO_SHAPE, PP_ALIGN, Inches, Pt
+    return {
+        "Presentation": Presentation,
+        "RGBColor": RGBColor,
+        "MSO_SHAPE": MSO_SHAPE,
+        "MSO_CONNECTOR": MSO_CONNECTOR,
+        "MSO_ANCHOR": MSO_ANCHOR,
+        "PP_ALIGN": PP_ALIGN,
+        "Inches": Inches,
+        "Pt": Pt,
+    }
 
 
 def _px_to_in_x(px: float) -> float:
@@ -55,14 +67,85 @@ def _parse_hex_rgb(raw: str | None) -> tuple[int, int, int] | None:
     return int(val[0:2], 16), int(val[2:4], 16), int(val[4:6], 16)
 
 
-def _safe_rgb_hex(color_obj: Any) -> str | None:
+def _extract_theme_colors(prs: Any) -> dict[str, str]:
+    """Extract OOXML theme palette colors (dk1, lt1, accent1..6, etc.) as #rrggbb."""
+    colors: dict[str, str] = {
+        "dk1": "#000000",
+        "lt1": "#ffffff",
+        "dk2": "#1f2937",
+        "lt2": "#f3f4f6",
+        "accent1": "#1d5bd6",
+        "accent2": "#ea580c",
+        "accent3": "#16a34a",
+        "accent4": "#9333ea",
+        "accent5": "#0891b2",
+        "accent6": "#d97706",
+    }
+    try:
+        master = prs.slide_masters[0]
+        for rel in master.part.rels.values():
+            if "theme" in rel.reltype:
+                root = ET.fromstring(rel.target_part.blob)
+                clr_scheme = root.find(f".//{{{_A_NS}}}clrScheme")
+                if clr_scheme is None:
+                    break
+                for child in clr_scheme:
+                    tag = child.tag.split("}")[-1]
+                    srgb = child.find(f"{{{_A_NS}}}srgbClr")
+                    if srgb is not None and srgb.get("val"):
+                        colors[tag] = f"#{srgb.get('val')}".lower()
+                        continue
+                    sys_clr = child.find(f"{{{_A_NS}}}sysClr")
+                    if sys_clr is not None and sys_clr.get("lastClr"):
+                        colors[tag] = f"#{sys_clr.get('lastClr')}".lower()
+                break
+    except Exception:
+        logger.debug("Could not inspect theme color scheme", exc_info=True)
+
+    colors.setdefault("tx1", colors["dk1"])
+    colors.setdefault("bg1", colors["lt1"])
+    colors.setdefault("tx2", colors["dk2"])
+    colors.setdefault("bg2", colors["lt2"])
+    return colors
+
+
+def _safe_color_hex(color_obj: Any, theme_colors: dict[str, str] | None = None) -> str | None:
     try:
         rgb = color_obj.rgb
         if rgb is not None:
             return f"#{rgb}".lower()
     except Exception:
         pass
+    try:
+        elm = getattr(color_obj, "_color", None)
+        if elm is not None and theme_colors:
+            scheme = elm.find(f"{{{_A_NS}}}schemeClr")
+            if scheme is not None and scheme.get("val") in theme_colors:
+                return theme_colors[scheme.get("val", "")]
+    except Exception:
+        pass
     return None
+
+
+def _detect_xml_bullet(para: Any, raw_line: str) -> tuple[str, str]:
+    """Detect OOXML <a:buChar>/<a:buAutoNum> bullets or literal prefixes."""
+    try:
+        p_pr = para._p.find(f"{{{_A_NS}}}pPr")
+        if p_pr is not None:
+            if p_pr.find(f"{{{_A_NS}}}buNone") is not None:
+                return "none", raw_line
+            if p_pr.find(f"{{{_A_NS}}}buAutoNum") is not None:
+                return "number", raw_line
+            if p_pr.find(f"{{{_A_NS}}}buChar") is not None:
+                return "bullet", raw_line
+    except Exception:
+        pass
+    if raw_line.startswith("• "):
+        return "bullet", raw_line[2:]
+    m_num = re.match(r"^\d+\.\s+(.*)$", raw_line)
+    if m_num:
+        return "number", m_num.group(1)
+    return "none", raw_line
 
 
 def make_blank_slide(slide_id: str = "slide_1", background: str = "#ffffff") -> dict[str, Any]:
@@ -71,6 +154,7 @@ def make_blank_slide(slide_id: str = "slide_1", background: str = "#ffffff") -> 
         "id": slide_id,
         "background": background,
         "notes": "",
+        "transition": "none",
         "elements": [
             {
                 "id": f"{slide_id}_title",
@@ -87,6 +171,7 @@ def make_blank_slide(slide_id: str = "slide_1", background: str = "#ffffff") -> 
                 "underline": False,
                 "color": "#111827",
                 "align": "center",
+                "valign": "middle",
                 "listStyle": "none",
             },
             {
@@ -104,6 +189,7 @@ def make_blank_slide(slide_id: str = "slide_1", background: str = "#ffffff") -> 
                 "underline": False,
                 "color": "#4b5563",
                 "align": "center",
+                "valign": "top",
                 "listStyle": "none",
             },
         ],
@@ -116,6 +202,7 @@ def empty_deck() -> dict[str, Any]:
         "width": CANVAS_WIDTH,
         "height": CANVAS_HEIGHT,
         "activeSlideIndex": 0,
+        "footer": {"showSlideNumber": False, "text": "", "color": "#64748b"},
         "slides": [make_blank_slide("slide_1")],
     }
 
@@ -131,33 +218,323 @@ def read_pptx(file_path: Path | str) -> dict[str, Any]:
             f"Presentation exceeds the {MAX_PPTX_BYTES // (1024 * 1024)} MB safety limit."
         )
 
-    Presentation, _, MSO_SHAPE, PP_ALIGN, _, _ = _require_pptx()
+    deps = _require_pptx()
+    Presentation = deps["Presentation"]
+    MSO_SHAPE = deps["MSO_SHAPE"]
+    MSO_ANCHOR = deps["MSO_ANCHOR"]
+    PP_ALIGN = deps["PP_ALIGN"]
+
     prs = Presentation(str(path))
+    theme_colors = _extract_theme_colors(prs)
     slide_w_in = (prs.slide_width or 12192000) / 914400.0
     slide_h_in = (prs.slide_height or 6858000) / 914400.0
+    font_scale = CANVAS_WIDTH / (slide_w_in * 72.0)
 
-    def _to_canvas_x(emu: int | None) -> float:
+    def _to_canvas_x(emu: float | int | None) -> float:
         if not emu:
             return 0.0
-        return round(((emu / 914400.0) / slide_w_in) * CANVAS_WIDTH, 1)
+        return round(((float(emu) / 914400.0) / slide_w_in) * CANVAS_WIDTH, 1)
 
-    def _to_canvas_y(emu: int | None) -> float:
+    def _to_canvas_y(emu: float | int | None) -> float:
         if not emu:
             return 0.0
-        return round(((emu / 914400.0) / slide_h_in) * CANVAS_HEIGHT, 1)
+        return round(((float(emu) / 914400.0) / slide_h_in) * CANVAS_HEIGHT, 1)
+
+    def _convert_shape(
+        shape: Any,
+        el_id: str,
+        off_x_emu: float = 0.0,
+        off_y_emu: float = 0.0,
+        sx: float = 1.0,
+        sy: float = 1.0,
+    ) -> list[dict[str, Any]]:
+        st = getattr(shape, "shape_type", None)
+        left_emu = off_x_emu + float(getattr(shape, "left", 0) or 0) * sx
+        top_emu = off_y_emu + float(getattr(shape, "top", 0) or 0) * sy
+        w_emu = float(getattr(shape, "width", 914400) or 0) * sx
+        h_emu = float(getattr(shape, "height", 457200) or 0) * sy
+
+        # GroupShape: map child coordinates from chOff/chExt into slide EMU space
+        if st == 6 and hasattr(shape, "shapes"):
+            nested: list[dict[str, Any]] = []
+            c_sx, c_sy = sx, sy
+            c_ox, c_oy = off_x_emu, off_y_emu
+            try:
+                xfrm = shape._element.find(f".//{{{_A_NS}}}xfrm")
+                if xfrm is not None:
+                    ch_off = xfrm.find(f"{{{_A_NS}}}chOff")
+                    ch_ext = xfrm.find(f"{{{_A_NS}}}chExt")
+                    if ch_off is not None and ch_ext is not None:
+                        cx0 = float(ch_off.get("x") or 0)
+                        cy0 = float(ch_off.get("y") or 0)
+                        cw0 = max(1.0, float(ch_ext.get("cx") or w_emu or 1))
+                        ch0 = max(1.0, float(ch_ext.get("cy") or h_emu or 1))
+                        c_sx = w_emu / cw0
+                        c_sy = h_emu / ch0
+                        c_ox = left_emu - cx0 * c_sx
+                        c_oy = top_emu - cy0 * c_sy
+            except Exception:
+                pass
+            for c_idx, child in enumerate(shape.shapes, start=1):
+                nested.extend(_convert_shape(child, f"{el_id}_{c_idx}", c_ox, c_oy, c_sx, c_sy))
+            return nested
+
+        x = _to_canvas_x(left_emu)
+        y = _to_canvas_y(top_emu)
+        w = max(12.0 if st == 9 else 24.0, _to_canvas_x(w_emu))
+        h = max(4.0 if st == 9 else 20.0, _to_canvas_y(h_emu))
+        rotation = 0.0
+        try:
+            rotation = round(float(getattr(shape, "rotation", 0.0) or 0.0), 1)
+        except Exception:
+            rotation = 0.0
+
+        # Pictures
+        if st == 13:
+            try:
+                img = shape.image
+                mime = img.content_type or "image/png"
+                b64 = base64.b64encode(img.blob).decode("ascii")
+                return [{
+                    "id": el_id,
+                    "type": "image",
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "rotation": rotation,
+                    "src": f"data:{mime};base64,{b64}",
+                    "alt": img.filename or el_id,
+                }]
+            except Exception:
+                logger.debug("Skipping unreadable slide image", exc_info=True)
+                return []
+
+        # Tables
+        if getattr(shape, "has_table", False):
+            try:
+                tbl = shape.table
+                rows_data = [
+                    [(cell.text or "").strip() for cell in row.cells]
+                    for row in tbl.rows
+                ]
+                header_fill = "#e2e8f0"
+                try:
+                    c0 = tbl.cell(0, 0)
+                    if c0.fill.type == 1:
+                        parsed = _safe_color_hex(c0.fill.fore_color, theme_colors)
+                        if parsed:
+                            header_fill = parsed
+                except Exception:
+                    pass
+                return [{
+                    "id": el_id,
+                    "type": "table",
+                    "x": x,
+                    "y": y,
+                    "w": max(120.0, w),
+                    "h": max(48.0, h),
+                    "rows": rows_data or [["Column 1", "Column 2"], ["", ""]],
+                    "headerRow": True,
+                    "headerFill": header_fill,
+                    "fill": "#ffffff",
+                    "stroke": "#cbd5e1",
+                    "color": "#111827",
+                    "fontSize": 13,
+                }]
+            except Exception:
+                logger.debug("Skipping unreadable slide table", exc_info=True)
+                return []
+
+        # Line / Connector shapes (shape_type == 9)
+        if st == 9:
+            stroke_hex = "#334155"
+            stroke_w = 2
+            try:
+                if getattr(shape.line.fill, "type", None) == 1:
+                    parsed = _safe_color_hex(shape.line.color, theme_colors)
+                    if parsed:
+                        stroke_hex = parsed
+                    stroke_w = max(1, round((shape.line.width or 12700) / 12700))
+            except Exception:
+                pass
+            return [{
+                "id": el_id,
+                "type": "shape",
+                "shapeKind": "line",
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": max(16.0, h),
+                "rotation": rotation,
+                "text": "",
+                "fontFamily": "Inter",
+                "fontSize": 14,
+                "bold": False,
+                "italic": False,
+                "underline": False,
+                "color": "#111827",
+                "align": "center",
+                "valign": "middle",
+                "listStyle": "none",
+                "fill": "",
+                "stroke": stroke_hex,
+                "strokeWidth": stroke_w,
+            }]
+
+        # Text extraction
+        text_str = ""
+        font_family = "Inter"
+        font_size = 18
+        bold = False
+        italic = False
+        underline = False
+        color_hex = "#111827"
+        align = "left"
+        valign = "top"
+        list_style = "none"
+
+        if getattr(shape, "has_text_frame", False):
+            tf = shape.text_frame
+            try:
+                va = tf.vertical_anchor
+                if va == MSO_ANCHOR.MIDDLE:
+                    valign = "middle"
+                elif va == MSO_ANCHOR.BOTTOM:
+                    valign = "bottom"
+            except Exception:
+                pass
+            lines: list[str] = []
+            for p_i, para in enumerate(tf.paragraphs):
+                detected_kind, clean_line = _detect_xml_bullet(para, para.text or "")
+                if p_i == 0:
+                    if para.alignment == PP_ALIGN.CENTER:
+                        align = "center"
+                    elif para.alignment == PP_ALIGN.RIGHT:
+                        align = "right"
+                    if detected_kind != "none":
+                        list_style = detected_kind
+                    for run in para.runs:
+                        if run.font.name:
+                            font_family = run.font.name
+                        if run.font.size is not None:
+                            font_size = max(8, min(96, round(run.font.size.pt * font_scale)))
+                        if run.font.bold is not None:
+                            bold = bool(run.font.bold)
+                        if run.font.italic is not None:
+                            italic = bool(run.font.italic)
+                        if run.font.underline is not None:
+                            underline = bool(run.font.underline)
+                        run_color = _safe_color_hex(run.font.color, theme_colors)
+                        if run_color:
+                            color_hex = run_color
+                        break
+                lines.append(clean_line)
+            text_str = "\n".join(lines)
+
+        fill_hex = ""
+        stroke_hex = ""
+        stroke_w = 0
+        try:
+            if hasattr(shape, "fill") and shape.fill.type == 1:
+                parsed_fill = _safe_color_hex(shape.fill.fore_color, theme_colors)
+                if parsed_fill:
+                    fill_hex = parsed_fill
+        except Exception:
+            pass
+        try:
+            if hasattr(shape, "line") and getattr(shape.line.fill, "type", None) == 1:
+                parsed_stroke = _safe_color_hex(shape.line.color, theme_colors)
+                if parsed_stroke:
+                    stroke_hex = parsed_stroke
+                    stroke_w = max(1, round((shape.line.width or 12700) / 12700))
+        except Exception:
+            pass
+
+        auto_type = None
+        if st == 1:
+            try:
+                auto_type = getattr(shape, "auto_shape_type", None)
+            except Exception:
+                auto_type = None
+
+        if auto_type is not None and (fill_hex or stroke_hex or not text_str.strip()):
+            shape_kind = "rect"
+            if auto_type == MSO_SHAPE.OVAL:
+                shape_kind = "ellipse"
+            elif auto_type == MSO_SHAPE.ROUNDED_RECTANGLE:
+                shape_kind = "rounded"
+            elif auto_type == MSO_SHAPE.ISOSCELES_TRIANGLE:
+                shape_kind = "triangle"
+            elif auto_type == MSO_SHAPE.RIGHT_ARROW:
+                shape_kind = "arrow"
+            elif auto_type == MSO_SHAPE.DIAMOND:
+                shape_kind = "diamond"
+            elif auto_type == MSO_SHAPE.STAR_5_POINT:
+                shape_kind = "star"
+            return [{
+                "id": el_id,
+                "type": "shape",
+                "shapeKind": shape_kind,
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
+                "rotation": rotation,
+                "text": text_str,
+                "fontFamily": font_family,
+                "fontSize": font_size,
+                "bold": bold,
+                "italic": italic,
+                "underline": underline,
+                "color": color_hex,
+                "align": align if align != "left" or text_str else "center",
+                "valign": valign,
+                "listStyle": "none",
+                "fill": fill_hex,
+                "stroke": stroke_hex,
+                "strokeWidth": stroke_w,
+            }]
+        if getattr(shape, "has_text_frame", False):
+            return [{
+                "id": el_id,
+                "type": "text",
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
+                "rotation": rotation,
+                "text": text_str,
+                "fontFamily": font_family,
+                "fontSize": font_size,
+                "bold": bold,
+                "italic": italic,
+                "underline": underline,
+                "color": color_hex,
+                "align": align,
+                "valign": valign,
+                "listStyle": list_style,
+                "fill": fill_hex,
+                "stroke": stroke_hex,
+                "strokeWidth": stroke_w,
+            }]
+        return []
 
     slides_out: list[dict[str, Any]] = []
     for s_idx, slide in enumerate(prs.slides, start=1):
         slide_id = f"slide_{s_idx}"
         bg_hex = "#ffffff"
-        try:
-            fill = slide.background.fill
-            if fill.type == 1:
-                parsed = _safe_rgb_hex(fill.fore_color)
-                if parsed:
-                    bg_hex = parsed
-        except Exception:
-            pass
+        for bg_source in (slide.background, getattr(slide, "slide_layout", None) and slide.slide_layout.background):
+            if bg_source is None:
+                continue
+            try:
+                if bg_source.fill.type == 1:
+                    parsed = _safe_color_hex(bg_source.fill.fore_color, theme_colors)
+                    if parsed:
+                        bg_hex = parsed
+                        break
+            except Exception:
+                pass
 
         notes_text = ""
         try:
@@ -168,154 +545,13 @@ def read_pptx(file_path: Path | str) -> dict[str, Any]:
 
         elements: list[dict[str, Any]] = []
         for e_idx, shape in enumerate(slide.shapes, start=1):
-            el_id = f"{slide_id}_el_{e_idx}"
-            x = _to_canvas_x(getattr(shape, "left", 0))
-            y = _to_canvas_y(getattr(shape, "top", 0))
-            w = max(24.0, _to_canvas_x(getattr(shape, "width", 914400)))
-            h = max(20.0, _to_canvas_y(getattr(shape, "height", 457200)))
-
-            # Pictures (check shape_type before accessing .image, which raises ValueError when unembedded)
-            if getattr(shape, "shape_type", None) == 13:
-                try:
-                    img = shape.image
-                    mime = img.content_type or "image/png"
-                    b64 = base64.b64encode(img.blob).decode("ascii")
-                    elements.append({
-                        "id": el_id,
-                        "type": "image",
-                        "x": x,
-                        "y": y,
-                        "w": w,
-                        "h": h,
-                        "src": f"data:{mime};base64,{b64}",
-                        "alt": img.filename or f"image-{e_idx}",
-                    })
-                except Exception:
-                    logger.debug("Skipping unreadable slide image", exc_info=True)
-                continue
-
-            # Text properties shared by textboxes & auto-shapes
-            text_str = ""
-            font_family = "Inter"
-            font_size = 18
-            bold = False
-            italic = False
-            underline = False
-            color_hex = "#111827"
-            align = "left"
-            list_style = "none"
-
-            if getattr(shape, "has_text_frame", False):
-                tf = shape.text_frame
-                lines: list[str] = []
-                for p_i, para in enumerate(tf.paragraphs):
-                    line_text = para.text or ""
-                    if p_i == 0:
-                        if para.alignment == PP_ALIGN.CENTER:
-                            align = "center"
-                        elif para.alignment == PP_ALIGN.RIGHT:
-                            align = "right"
-                        if line_text.startswith("• "):
-                            list_style = "bullet"
-                        for run in para.runs:
-                            if run.font.name:
-                                font_family = run.font.name
-                            if run.font.size is not None:
-                                font_size = max(8, min(96, round(run.font.size.pt)))
-                            if run.font.bold is not None:
-                                bold = bool(run.font.bold)
-                            if run.font.italic is not None:
-                                italic = bool(run.font.italic)
-                            if run.font.underline is not None:
-                                underline = bool(run.font.underline)
-                            run_color = _safe_rgb_hex(run.font.color)
-                            if run_color:
-                                color_hex = run_color
-                            break
-                    if list_style == "bullet" and line_text.startswith("• "):
-                        line_text = line_text[2:]
-                    lines.append(line_text)
-                text_str = "\n".join(lines)
-
-            fill_hex = ""
-            stroke_hex = ""
-            stroke_w = 0
-            try:
-                if hasattr(shape, "fill") and shape.fill.type == 1:
-                    parsed_fill = _safe_rgb_hex(shape.fill.fore_color)
-                    if parsed_fill:
-                        fill_hex = parsed_fill
-            except Exception:
-                pass
-            try:
-                if hasattr(shape, "line") and getattr(shape.line.fill, "type", None) == 1:
-                    parsed_stroke = _safe_rgb_hex(shape.line.color)
-                    if parsed_stroke:
-                        stroke_hex = parsed_stroke
-                        stroke_w = max(1, round((shape.line.width or 12700) / 12700))
-            except Exception:
-                pass
-
-            auto_type = None
-            if getattr(shape, "shape_type", None) == 1:
-                try:
-                    auto_type = getattr(shape, "auto_shape_type", None)
-                except Exception:
-                    auto_type = None
-
-            if auto_type is not None and (fill_hex or stroke_hex or not text_str.strip()):
-                shape_kind = "rect"
-                if auto_type == MSO_SHAPE.OVAL:
-                    shape_kind = "ellipse"
-                elif auto_type == MSO_SHAPE.ROUNDED_RECTANGLE:
-                    shape_kind = "rounded"
-                elements.append({
-                    "id": el_id,
-                    "type": "shape",
-                    "shapeKind": shape_kind,
-                    "x": x,
-                    "y": y,
-                    "w": w,
-                    "h": h,
-                    "text": text_str,
-                    "fontFamily": font_family,
-                    "fontSize": font_size,
-                    "bold": bold,
-                    "italic": italic,
-                    "underline": underline,
-                    "color": color_hex,
-                    "align": align if align != "left" or text_str else "center",
-                    "listStyle": "none",
-                    "fill": fill_hex,
-                    "stroke": stroke_hex,
-                    "strokeWidth": stroke_w,
-                })
-            elif getattr(shape, "has_text_frame", False):
-                elements.append({
-                    "id": el_id,
-                    "type": "text",
-                    "x": x,
-                    "y": y,
-                    "w": w,
-                    "h": h,
-                    "text": text_str,
-                    "fontFamily": font_family,
-                    "fontSize": font_size,
-                    "bold": bold,
-                    "italic": italic,
-                    "underline": underline,
-                    "color": color_hex,
-                    "align": align,
-                    "listStyle": list_style,
-                    "fill": fill_hex,
-                    "stroke": stroke_hex,
-                    "strokeWidth": stroke_w,
-                })
+            elements.extend(_convert_shape(shape, f"{slide_id}_el_{e_idx}"))
 
         slides_out.append({
             "id": slide_id,
             "background": bg_hex,
             "notes": notes_text,
+            "transition": "none",
             "elements": elements,
         })
 
@@ -326,13 +562,48 @@ def read_pptx(file_path: Path | str) -> dict[str, Any]:
         "width": CANVAS_WIDTH,
         "height": CANVAS_HEIGHT,
         "activeSlideIndex": 0,
+        "footer": {"showSlideNumber": False, "text": "", "color": "#64748b"},
         "slides": slides_out,
     }
 
 
+def _apply_para_bullet_xml(para: Any, list_style: str) -> None:
+    """Attach native OOXML <a:buChar>/<a:buAutoNum> tags so PowerPoint/LibreOffice show bullets."""
+    if list_style not in ("bullet", "number"):
+        return
+    try:
+        from lxml import etree as letree
+
+        p_pr = para._p.find(f"{{{_A_NS}}}pPr")
+        if p_pr is None:
+            p_pr = letree.Element(f"{{{_A_NS}}}pPr")
+            para._p.insert(0, p_pr)
+        for tag in ("buNone", "buChar", "buAutoNum"):
+            existing = p_pr.find(f"{{{_A_NS}}}{tag}")
+            if existing is not None:
+                p_pr.remove(existing)
+        if list_style == "bullet":
+            bu = letree.SubElement(p_pr, f"{{{_A_NS}}}buChar")
+            bu.set("char", "•")
+        else:
+            bu = letree.SubElement(p_pr, f"{{{_A_NS}}}buAutoNum")
+            bu.set("type", "arabicPeriod")
+    except Exception:
+        logger.debug("Could not write bullet XML", exc_info=True)
+
+
 def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
     """Write canonical Deskforge Slides JSON atomically to a .pptx file."""
-    Presentation, RGBColor, MSO_SHAPE, PP_ALIGN, Inches, Pt = _require_pptx()
+    deps = _require_pptx()
+    Presentation = deps["Presentation"]
+    RGBColor = deps["RGBColor"]
+    MSO_SHAPE = deps["MSO_SHAPE"]
+    MSO_CONNECTOR = deps["MSO_CONNECTOR"]
+    MSO_ANCHOR = deps["MSO_ANCHOR"]
+    PP_ALIGN = deps["PP_ALIGN"]
+    Inches = deps["Inches"]
+    Pt = deps["Pt"]
+
     target = Path(target_path).expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -346,14 +617,28 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
         "center": PP_ALIGN.CENTER,
         "right": PP_ALIGN.RIGHT,
     }
+    valign_map = {
+        "top": MSO_ANCHOR.TOP,
+        "middle": MSO_ANCHOR.MIDDLE,
+        "bottom": MSO_ANCHOR.BOTTOM,
+    }
     shape_map = {
         "rect": MSO_SHAPE.RECTANGLE,
         "rounded": MSO_SHAPE.ROUNDED_RECTANGLE,
         "ellipse": MSO_SHAPE.OVAL,
+        "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
+        "arrow": MSO_SHAPE.RIGHT_ARROW,
+        "diamond": MSO_SHAPE.DIAMOND,
+        "star": MSO_SHAPE.STAR_5_POINT,
     }
 
+    footer_cfg = deck_json.get("footer") or {}
+    show_num = bool(footer_cfg.get("showSlideNumber"))
+    footer_text = str(footer_cfg.get("text") or "").strip()
+    footer_rgb = _parse_hex_rgb(footer_cfg.get("color")) or (100, 116, 139)
+
     slides = deck_json.get("slides") or [make_blank_slide("slide_1")]
-    for slide_data in slides:
+    for s_idx, slide_data in enumerate(slides, start=1):
         slide = prs.slides.add_slide(blank_layout)
 
         bg_rgb = _parse_hex_rgb(slide_data.get("background"))
@@ -364,10 +649,15 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
 
         for el in slide_data.get("elements") or []:
             el_type = el.get("type", "text")
-            left = Inches(_px_to_in_x(el.get("x", 0)))
-            top = Inches(_px_to_in_y(el.get("y", 0)))
-            width = Inches(max(0.25, _px_to_in_x(el.get("w", 200))))
-            height = Inches(max(0.2, _px_to_in_y(el.get("h", 60))))
+            x_px = float(el.get("x", 0) or 0)
+            y_px = float(el.get("y", 0) or 0)
+            w_px = max(12.0 if el.get("shapeKind") == "line" else 24.0, float(el.get("w", 200) or 200))
+            h_px = max(4.0 if el.get("shapeKind") == "line" else 20.0, float(el.get("h", 60) or 60))
+            left = Inches(_px_to_in_x(x_px))
+            top = Inches(_px_to_in_y(y_px))
+            width = Inches(_px_to_in_x(w_px))
+            height = Inches(_px_to_in_y(h_px))
+            rotation = float(el.get("rotation") or 0.0)
 
             if el_type == "image":
                 src = str(el.get("src") or "")
@@ -375,9 +665,52 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
                 if m:
                     try:
                         img_bytes = base64.b64decode(m.group(2))
-                        slide.shapes.add_picture(io.BytesIO(img_bytes), left, top, width=width, height=height)
+                        pic = slide.shapes.add_picture(io.BytesIO(img_bytes), left, top, width=width, height=height)
+                        if rotation:
+                            pic.rotation = rotation
                     except Exception:
                         logger.warning("Skipping invalid image payload during PPTX export", exc_info=True)
+                continue
+
+            if el_type == "table":
+                rows_grid = el.get("rows") or [["Column 1", "Column 2"], ["", ""]]
+                n_rows = max(1, len(rows_grid))
+                n_cols = max(1, max((len(r) for r in rows_grid), default=1))
+                tbl_shape = slide.shapes.add_table(n_rows, n_cols, left, top, width, height)
+                tbl = tbl_shape.table
+                hdr_rgb = _parse_hex_rgb(el.get("headerFill")) or (226, 232, 240)
+                body_rgb = _parse_hex_rgb(el.get("fill")) or (255, 255, 255)
+                txt_rgb = _parse_hex_rgb(el.get("color")) or (17, 24, 39)
+                fsize = max(8, min(48, int(el.get("fontSize") or 13)))
+                use_hdr = bool(el.get("headerRow", True))
+                for r_i in range(n_rows):
+                    row_vals = rows_grid[r_i]
+                    for c_i in range(n_cols):
+                        cell = tbl.cell(r_i, c_i)
+                        cell.text = str(row_vals[c_i] if c_i < len(row_vals) else "")
+                        cell.fill.solid()
+                        cell.fill.fore_color.rgb = RGBColor(*(hdr_rgb if (use_hdr and r_i == 0) else body_rgb))
+                        for p in cell.text_frame.paragraphs:
+                            for run in p.runs:
+                                run.font.size = Pt(fsize)
+                                run.font.bold = bool(use_hdr and r_i == 0)
+                                run.font.color.rgb = RGBColor(*txt_rgb)
+                continue
+
+            if el_type == "shape" and el.get("shapeKind") == "line":
+                mid_y = Inches(_px_to_in_y(y_px + h_px / 2.0))
+                conn = slide.shapes.add_connector(
+                    MSO_CONNECTOR.STRAIGHT,
+                    left,
+                    mid_y,
+                    Inches(_px_to_in_x(x_px + w_px)),
+                    mid_y,
+                )
+                stroke_rgb = _parse_hex_rgb(el.get("stroke")) or (51, 65, 85)
+                conn.line.color.rgb = RGBColor(*stroke_rgb)
+                conn.line.width = Pt(max(1, int(el.get("strokeWidth") or 2)))
+                if rotation:
+                    conn.rotation = rotation
                 continue
 
             if el_type == "shape":
@@ -385,6 +718,9 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
                 shp = slide.shapes.add_shape(mso_kind, left, top, width, height)
             else:
                 shp = slide.shapes.add_textbox(left, top, width, height)
+
+            if rotation:
+                shp.rotation = rotation
 
             fill_rgb = _parse_hex_rgb(el.get("fill"))
             if fill_rgb is not None:
@@ -405,6 +741,7 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
             if getattr(shp, "has_text_frame", False) and (el_type == "text" or raw_text):
                 tf = shp.text_frame
                 tf.word_wrap = True
+                tf.vertical_anchor = valign_map.get(str(el.get("valign") or "top"), MSO_ANCHOR.TOP)
                 tf.clear()
                 lines = raw_text.split("\n") if raw_text else [""]
                 list_style = str(el.get("listStyle") or "none")
@@ -419,20 +756,31 @@ def write_pptx(deck_json: dict[str, Any], target_path: Path | str) -> Path:
                 for idx, line in enumerate(lines):
                     para = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
                     para.alignment = pp_align
-                    if list_style == "bullet" and line and not line.startswith("• "):
-                        rendered = f"• {line}"
-                    elif list_style == "number" and line and not re.match(r"^\d+\.\s", line):
-                        rendered = f"{idx + 1}. {line}"
-                    else:
-                        rendered = line
+                    _apply_para_bullet_xml(para, list_style)
                     run = para.add_run()
-                    run.text = rendered
+                    run.text = line
                     run.font.name = font_name
                     run.font.size = Pt(font_size)
                     run.font.bold = is_bold
                     run.font.italic = is_italic
                     run.font.underline = is_under
                     run.font.color.rgb = RGBColor(*txt_rgb)
+
+        if footer_text or show_num:
+            foot_str = f"{footer_text}   {s_idx}".strip() if (footer_text and show_num) else (footer_text or str(s_idx))
+            fbox = slide.shapes.add_textbox(
+                Inches(_px_to_in_x(48)),
+                Inches(_px_to_in_y(CANVAS_HEIGHT - 34)),
+                Inches(_px_to_in_x(CANVAS_WIDTH - 96)),
+                Inches(_px_to_in_y(24)),
+            )
+            ftf = fbox.text_frame
+            p = ftf.paragraphs[0]
+            p.alignment = PP_ALIGN.RIGHT if (show_num and not footer_text) else PP_ALIGN.LEFT
+            r = p.add_run()
+            r.text = foot_str
+            r.font.size = Pt(11)
+            r.font.color.rgb = RGBColor(*footer_rgb)
 
         notes = str(slide_data.get("notes") or "")
         if notes.strip():
