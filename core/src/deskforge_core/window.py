@@ -206,8 +206,12 @@ def resolve_app_icon_path(app_id: str, package_dir: Path) -> Path | None:
     if snap_root:
         snap_path = Path(snap_root)
         candidates.append(snap_path / "meta" / "gui" / f"deskforge-{app_id}.svg")
+        candidates.append(snap_path / "meta" / "gui" / "deskforge.svg")
         candidates.append(
             snap_path / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / f"deskforge-{app_id}.svg"
+        )
+        candidates.append(
+            snap_path / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "deskforge.svg"
         )
     for ancestor in package_dir.parents:
         icons_dir = ancestor / "packaging" / "linux" / "icons"
