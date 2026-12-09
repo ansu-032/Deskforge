@@ -165,8 +165,8 @@ body,
 }
 
 .df-template-menu {
-  min-width: 260px;
-  max-height: min(440px, 70vh);
+  min-width: 200px;
+  max-height: min(300px, 65vh);
   overflow-y: auto;
 }
 

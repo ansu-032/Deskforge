@@ -850,22 +850,25 @@ function TemplateNewControl({
         </button>
       )}
       {open && templates.length > 0 && (
-        <div className="df-dropdown-menu df-template-menu" role="menu">
-          {templates.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              role="menuitem"
-              className="df-dropdown-option df-template-option"
-              onClick={() => {
-                setOpen(false);
-                onNewFromTemplate(tpl.id);
-              }}
-            >
-              <span className="df-template-opt-name">{tpl.name}</span>
-              <span className="df-template-opt-desc">{tpl.description}</span>
-            </button>
-          ))}
+        <div className="df-dropdown-popover df-template-popover" role="menu">
+          <ul className="df-dropdown-menu">
+            {templates.map((tpl) => (
+              <li key={tpl.id}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  title={tpl.description}
+                  className="df-dropdown-item"
+                  onClick={() => {
+                    setOpen(false);
+                    onNewFromTemplate(tpl.id);
+                  }}
+                >
+                  {tpl.name}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>
@@ -901,21 +904,24 @@ function MarginPresetMenu({
         Margins ▾
       </button>
       {open && (
-        <div className="df-dropdown-menu" role="menu">
-          {presets.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              role="menuitem"
-              className="df-dropdown-option"
-              onClick={() => {
-                setOpen(false);
-                onApply(p.vals[0], p.vals[1], p.vals[2], p.vals[3]);
-              }}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="df-dropdown-popover" role="menu">
+          <ul className="df-dropdown-menu">
+            {presets.map((p) => (
+              <li key={p.label}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="df-dropdown-item"
+                  onClick={() => {
+                    setOpen(false);
+                    onApply(p.vals[0], p.vals[1], p.vals[2], p.vals[3]);
+                  }}
+                >
+                  {p.label}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

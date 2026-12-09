@@ -161,14 +161,14 @@ export function SheetsToolbar({
                   key={tpl.id}
                   type="button"
                   role="menuitem"
-                  className="df-dropdown-option df-template-option"
+                  title={tpl.description}
+                  className="df-dropdown-option"
                   onClick={() => {
                     tplMenu.setOpen(false);
                     onNewFromTemplate(tpl.id);
                   }}
                 >
-                  <span className="df-template-opt-name">{tpl.name}</span>
-                  <span className="df-template-opt-desc">{tpl.description}</span>
+                  {tpl.name}
                 </button>
               ))}
             </div>

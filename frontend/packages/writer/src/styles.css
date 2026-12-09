@@ -319,6 +319,12 @@
   border-color: transparent;
 }
 
+.df-split-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .df-split-group {
   gap: 0;
 }
@@ -326,6 +332,17 @@
 .df-split-main {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
+}
+
+.df-split-caret {
+  border-left: none;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 4px 6px;
+}
+
+.df-template-popover {
+  min-width: 210px;
 }
 
 .df-split-caret {
