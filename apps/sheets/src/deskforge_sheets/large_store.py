@@ -108,6 +108,11 @@ class LargeWorkbookStore:
             "raw TEXT NOT NULL, value TEXT NOT NULL, "
             "PRIMARY KEY (sheet_idx, row_idx, col_idx)) WITHOUT ROWID"
         )
+        self._conn.execute(
+            "CREATE TABLE view_map ("
+            "sheet_idx INTEGER NOT NULL, view_row INTEGER NOT NULL, orig_row INTEGER NOT NULL, "
+            "PRIMARY KEY (sheet_idx, view_row)) WITHOUT ROWID"
+        )
         self._conn.commit()
 
         self._progress: dict[str, Any] = {
@@ -118,6 +123,7 @@ class LargeWorkbookStore:
             "error": None,
         }
         self._sheets_meta: list[dict[str, Any]] = []
+        self._active_view_rows: dict[int, int] = {}
         self._closed = False
 
     def _set_progress(
@@ -425,11 +431,20 @@ class LargeWorkbookStore:
         """Fetch a contiguous vertical slice of cells for the viewport."""
         out: dict[str, dict[str, Any]] = {}
         with self._lock:
-            cur = self._conn.execute(
-                "SELECT row_idx, col_idx, raw, value FROM cells "
-                "WHERE sheet_idx = ? AND row_idx BETWEEN ? AND ?",
-                (sheet_idx, start_row, end_row),
-            )
+            if sheet_idx in self._active_view_rows:
+                cur = self._conn.execute(
+                    "SELECT v.view_row, c.col_idx, c.raw, c.value "
+                    "FROM view_map v "
+                    "JOIN cells c ON c.sheet_idx = v.sheet_idx AND c.row_idx = v.orig_row "
+                    "WHERE v.sheet_idx = ? AND v.view_row BETWEEN ? AND ?",
+                    (sheet_idx, start_row, end_row),
+                )
+            else:
+                cur = self._conn.execute(
+                    "SELECT row_idx, col_idx, raw, value FROM cells "
+                    "WHERE sheet_idx = ? AND row_idx BETWEEN ? AND ?",
+                    (sheet_idx, start_row, end_row),
+                )
             for row_idx, col_idx, raw, val in cur:
                 out[f"{row_idx},{col_idx}"] = {
                     "raw": raw,
@@ -442,8 +457,16 @@ class LargeWorkbookStore:
         if not updates:
             return
         with self._lock:
+            has_view = sheet_idx in self._active_view_rows
             for item in updates:
                 r = int(item["row"])
+                if has_view:
+                    mapped = self._conn.execute(
+                        "SELECT orig_row FROM view_map WHERE sheet_idx = ? AND view_row = ?",
+                        (sheet_idx, r),
+                    ).fetchone()
+                    if mapped is not None:
+                        r = int(mapped[0])
                 c = int(item["col"])
                 raw = str(item.get("raw") or "")
                 val = str(item.get("value") if item.get("value") is not None else raw)
@@ -459,6 +482,120 @@ class LargeWorkbookStore:
                     )
             self._conn.commit()
 
+    def apply_view_query(
+        self,
+        sheet_idx: int,
+        *,
+        query: str = "",
+        filter_col: int | None = None,
+        sort_col: int | None = None,
+        sort_asc: bool = True,
+        keep_header: bool = True,
+    ) -> dict[str, Any]:
+        """Filter and/or sort an entire 1M+ row sheet via SQLite and return initial rows."""
+        base_row_count = DEFAULT_ROWS
+        for meta in self._sheets_meta:
+            if int(meta["sheet_idx"]) == sheet_idx:
+                base_row_count = int(meta["rowCount"])
+                break
+
+        trimmed = query.strip()
+        if not trimmed and sort_col is None:
+            with self._lock:
+                self._conn.execute("DELETE FROM view_map WHERE sheet_idx = ?", (sheet_idx,))
+                self._conn.commit()
+                self._active_view_rows.pop(sheet_idx, None)
+            return {
+                "ok": True,
+                "active": False,
+                "rowCount": base_row_count,
+                "matchedRows": base_row_count,
+                "totalRows": base_row_count,
+                "cells": self.fetch_rows(sheet_idx, 0, 299),
+            }
+
+        with self._lock:
+            has_header = False
+            if keep_header:
+                hdr = self._conn.execute(
+                    "SELECT 1 FROM cells WHERE sheet_idx = ? AND row_idx = 0 LIMIT 1",
+                    (sheet_idx,),
+                ).fetchone()
+                has_header = hdr is not None
+
+            if trimmed:
+                pattern = f"%{trimmed}%"
+                if filter_col is not None:
+                    cur = self._conn.execute(
+                        "SELECT DISTINCT row_idx FROM cells "
+                        "WHERE sheet_idx = ? AND col_idx = ? "
+                        "AND (value LIKE ? COLLATE NOCASE OR raw LIKE ? COLLATE NOCASE) "
+                        "ORDER BY row_idx",
+                        (sheet_idx, int(filter_col), pattern, pattern),
+                    )
+                else:
+                    cur = self._conn.execute(
+                        "SELECT DISTINCT row_idx FROM cells "
+                        "WHERE sheet_idx = ? "
+                        "AND (value LIKE ? COLLATE NOCASE OR raw LIKE ? COLLATE NOCASE) "
+                        "ORDER BY row_idx",
+                        (sheet_idx, pattern, pattern),
+                    )
+            else:
+                cur = self._conn.execute(
+                    "SELECT DISTINCT row_idx FROM cells WHERE sheet_idx = ? ORDER BY row_idx",
+                    (sheet_idx,),
+                )
+
+            data_rows = [int(r[0]) for r in cur if not (has_header and int(r[0]) == 0)]
+
+            if sort_col is not None and data_rows:
+                val_rows = self._conn.execute(
+                    "SELECT row_idx, value FROM cells WHERE sheet_idx = ? AND col_idx = ?",
+                    (sheet_idx, int(sort_col)),
+                )
+                val_map = {int(r): str(v) for r, v in val_rows}
+
+                non_empty: list[int] = []
+                empty_rows: list[int] = []
+                for r_idx in data_rows:
+                    if val_map.get(r_idx, "").strip() == "":
+                        empty_rows.append(r_idx)
+                    else:
+                        non_empty.append(r_idx)
+
+                def _sort_key(r_idx: int) -> tuple[int, float | str, int]:
+                    txt = val_map.get(r_idx, "").strip()
+                    try:
+                        return (0, float(txt.replace(",", "")), r_idx)
+                    except ValueError:
+                        return (1, txt.lower(), r_idx)
+
+                non_empty.sort(key=_sort_key, reverse=not sort_asc)
+                data_rows = non_empty + empty_rows
+
+            final_rows = ([0] if has_header else []) + data_rows
+            matched_count = len(final_rows)
+            display_count = max(25, matched_count)
+
+            self._conn.execute("DELETE FROM view_map WHERE sheet_idx = ?", (sheet_idx,))
+            if final_rows:
+                self._conn.executemany(
+                    "INSERT INTO view_map VALUES (?, ?, ?)",
+                    ((sheet_idx, view_idx, orig_r) for view_idx, orig_r in enumerate(final_rows)),
+                )
+            self._conn.commit()
+            self._active_view_rows[sheet_idx] = display_count
+
+        return {
+            "ok": True,
+            "active": True,
+            "rowCount": display_count,
+            "matchedRows": matched_count,
+            "totalRows": base_row_count,
+            "cells": self.fetch_rows(sheet_idx, 0, min(299, display_count - 1)),
+        }
+
     def find_matches(self, sheet_idx: int, query: str, limit: int = 500) -> list[dict[str, int]]:
         """Search all rows in SQLite quickly without scanning 1M rows in JS."""
         trimmed = query.strip()
@@ -467,12 +604,21 @@ class LargeWorkbookStore:
         pattern = f"%{trimmed}%"
         matches: list[dict[str, int]] = []
         with self._lock:
-            cur = self._conn.execute(
-                "SELECT row_idx, col_idx FROM cells "
-                "WHERE sheet_idx = ? AND (raw LIKE ? COLLATE NOCASE OR value LIKE ? COLLATE NOCASE) "
-                "ORDER BY row_idx, col_idx LIMIT ?",
-                (sheet_idx, pattern, pattern, limit),
-            )
+            if sheet_idx in self._active_view_rows:
+                cur = self._conn.execute(
+                    "SELECT v.view_row, c.col_idx FROM view_map v "
+                    "JOIN cells c ON c.sheet_idx = v.sheet_idx AND c.row_idx = v.orig_row "
+                    "WHERE v.sheet_idx = ? AND (c.raw LIKE ? COLLATE NOCASE OR c.value LIKE ? COLLATE NOCASE) "
+                    "ORDER BY v.view_row, c.col_idx LIMIT ?",
+                    (sheet_idx, pattern, pattern, limit),
+                )
+            else:
+                cur = self._conn.execute(
+                    "SELECT row_idx, col_idx FROM cells "
+                    "WHERE sheet_idx = ? AND (raw LIKE ? COLLATE NOCASE OR value LIKE ? COLLATE NOCASE) "
+                    "ORDER BY row_idx, col_idx LIMIT ?",
+                    (sheet_idx, pattern, pattern, limit),
+                )
             for row_idx, col_idx in cur:
                 matches.append({"row": row_idx, "col": col_idx})
         return matches

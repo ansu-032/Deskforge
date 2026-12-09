@@ -8,16 +8,36 @@ from deskforge_slides.recovery import SlidesRecoveryStore
 from deskforge_slides.templates import get_template_deck, list_templates
 
 
-def test_slides_templates_and_home_catalog() -> None:
+def test_slides_templates_and_home_catalog(tmp_path: Path) -> None:
+    from deskforge_slides.pptx_io import read_pptx, write_pptx
+
     catalog = list_templates()
-    assert [t["id"] for t in catalog] == ["blank", "pitch", "status"]
+    ids = [t["id"] for t in catalog]
+    assert ids == [
+        "blank",
+        "pitch",
+        "status",
+        "qbr",
+        "lecture",
+        "product_launch",
+        "case_study",
+        "workshop",
+    ]
 
     pitch = get_template_deck("pitch")
-    assert len(pitch["slides"]) == 4
+    assert len(pitch["slides"]) == 5
     assert pitch["slides"][0]["notes"]
+
+    for tpl_id in ids:
+        deck = get_template_deck(tpl_id)
+        out_pptx = tmp_path / f"{tpl_id}.pptx"
+        write_pptx(deck, out_pptx)
+        reloaded = read_pptx(out_pptx)
+        assert len(reloaded["slides"]) == len(deck["slides"])
 
     home_tpls = HomeBridge().list_templates()
     assert any(t["app_id"] == "slides" and t["id"] == "pitch" for t in home_tpls)
+    assert any(t["app_id"] == "slides" and t["id"] == "qbr" for t in home_tpls)
 
 
 def test_slides_recovery_store_roundtrip(tmp_path: Path) -> None:
@@ -44,7 +64,7 @@ def test_slides_bridge_template_recovery_and_unsaved_close(tmp_path: Path, monke
     bridge = SlidesBridge(template="pitch")
     res = bridge.load_presentation()
     assert res["ok"] is True
-    assert len(res["deck"]["slides"]) == 4
+    assert len(res["deck"]["slides"]) == 5
 
     assert bridge.save_recovery_draft(res["deck"]) is True
     assert bridge.discard_recovery_draft() is True

@@ -206,3 +206,40 @@ def test_sheets_bridge_async_large_load_and_cleanup(tmp_path: Path, monkeypatch)
 
     bridge._on_window_closing()
     assert bridge._large_store is None
+
+
+def test_large_store_filter_sort_and_edit_view(tmp_path: Path) -> None:
+    csv_path = tmp_path / "filter_sort.csv"
+    lines = ["Name,Category,Amount"]
+    lines.append("Alpha,Sales,300")
+    lines.append("Beta,Ops,50")
+    lines.append("Gamma,Sales,120")
+    lines.append("Delta,HR,900")
+    csv_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    store = LargeWorkbookStore()
+    try:
+        store.load_file(csv_path)
+
+        # Filter Category == Sales sorted descending by Amount (col 2)
+        res = store.apply_view_query(0, query="Sales", filter_col=1, sort_col=2, sort_asc=False)
+        assert res["ok"] is True
+        assert res["active"] is True
+        # Header row + 2 Sales rows (Alpha=300 before Gamma=120)
+        assert res["matchedRows"] == 3
+        assert res["cells"]["0,0"]["raw"] == "Name"
+        assert res["cells"]["1,0"]["raw"] == "Alpha"
+        assert res["cells"]["2,0"]["raw"] == "Gamma"
+
+        # Editing view_row 2 updates original row 3 (Gamma) in SQLite
+        store.update_cells(0, [{"row": 2, "col": 0, "raw": "Gamma Updated", "value": "Gamma Updated"}])
+        assert store.find_matches(0, "Gamma Updated") == [{"row": 2, "col": 0}]
+
+        # Clear view restores full 5 rows and preserves the edit at row 3
+        cleared = store.apply_view_query(0, query="", filter_col=None, sort_col=None, sort_asc=True)
+        assert cleared["ok"] is True
+        assert cleared["active"] is False
+        assert cleared["rowCount"] == 100
+        assert cleared["cells"]["3,0"]["raw"] == "Gamma Updated"
+    finally:
+        store.close()

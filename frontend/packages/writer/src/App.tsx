@@ -25,6 +25,7 @@ import { FindReplaceBar } from "./components/FindReplaceBar";
 import { HeaderFooterModal } from "./components/HeaderFooterModal";
 import { ImageBar } from "./components/ImageBar";
 import { PageSetupModal } from "./components/PageSetupModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Ruler } from "./components/Ruler";
 import { TableBar } from "./components/TableBar";
 import { TableResizeOverlay } from "./components/TableResizeOverlay";
@@ -93,6 +94,7 @@ export function App() {
   const [docDefaults, setDocDefaults] = useState<DocDefaults>({});
   const [pageSetupOpen, setPageSetupOpen] = useState<boolean>(false);
   const [headerFooterOpen, setHeaderFooterOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [wordCountOpen, setWordCountOpen] = useState<boolean>(false);
   const [spellcheck, setSpellcheck] = useState<boolean>(true);
   const [autoCorrect, setAutoCorrect] = useState<boolean>(true);
@@ -536,6 +538,9 @@ export function App() {
       } else if (key === "c" && event.shiftKey) {
         event.preventDefault();
         setWordCountOpen(true);
+      } else if (key === "/") {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
       }
     }
 
@@ -697,7 +702,18 @@ export function App() {
           onInsertImage={() => void handleInsertImage()}
           onOpenUrl={handleOpenExternalUrl}
           onOpenPageSetup={() => setPageSetupOpen(true)}
+          onApplyMarginPreset={(top, bottom, left, right) => {
+            setPageSetup((prev) => ({
+              ...prev,
+              marginTopIn: top,
+              marginBottomIn: bottom,
+              marginLeftIn: left,
+              marginRightIn: right,
+            }));
+            markDirty();
+          }}
           onOpenHeaderFooter={() => setHeaderFooterOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onToggleSpellcheck={() => setSpellcheck((prev) => !prev)}
           onToggleAutoCorrect={() => setAutoCorrect((prev) => !prev)}
           onToggleFind={() => {
@@ -900,6 +916,11 @@ export function App() {
         open={wordCountOpen}
         editor={editor}
         onClose={() => setWordCountOpen(false)}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
 
       <PrivacyNoticeModal

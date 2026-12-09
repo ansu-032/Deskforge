@@ -30,6 +30,7 @@ interface SheetGridProps {
   onAutoFill: (targetEndRow: number, targetEndCol: number) => void;
   onOpenFilter: (col: number, x: number, y: number) => void;
   onUpdateChart: (chart: ChartConfig) => void;
+  onEditChart: (chart: ChartConfig) => void;
   onDeleteChart: (id: string) => void;
   onContextMenu: (x: number, y: number, row: number, col: number) => void;
 }
@@ -53,6 +54,7 @@ export function SheetGrid({
   onAutoFill,
   onOpenFilter,
   onUpdateChart,
+  onEditChart,
   onDeleteChart,
   onContextMenu,
 }: SheetGridProps) {
@@ -586,6 +588,7 @@ export function SheetGrid({
         <ChartOverlay
           sheet={sheet}
           onUpdateChart={onUpdateChart}
+          onEditChart={onEditChart}
           onDeleteChart={onDeleteChart}
         />
       </div>

@@ -47,7 +47,9 @@ interface ToolbarProps {
   onInsertImage: () => void;
   onOpenUrl: (url: string) => void;
   onOpenPageSetup: () => void;
+  onApplyMarginPreset: (top: number, bottom: number, left: number, right: number) => void;
   onOpenHeaderFooter: () => void;
+  onOpenShortcuts: () => void;
   onToggleSpellcheck: () => void;
   onToggleAutoCorrect: () => void;
   onToggleFind: () => void;
@@ -870,6 +872,56 @@ function TemplateNewControl({
   );
 }
 
+function MarginPresetMenu({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean;
+  onApply: (top: number, bottom: number, left: number, right: number) => void;
+}) {
+  const { open, setOpen, containerRef } = useDismissiblePopup();
+  const presets = [
+    { label: 'Normal (0.75")', vals: [0.75, 0.75, 0.75, 0.75] as const },
+    { label: 'Narrow (0.5")', vals: [0.5, 0.5, 0.5, 0.5] as const },
+    { label: 'Moderate (1.0" / 0.75")', vals: [1.0, 1.0, 0.75, 0.75] as const },
+    { label: 'Standard Word (1.0")', vals: [1.0, 1.0, 1.0, 1.0] as const },
+    { label: 'Wide (1.25")', vals: [1.25, 1.25, 1.25, 1.25] as const },
+  ];
+  return (
+    <div className="df-dropdown" ref={containerRef}>
+      <button
+        type="button"
+        aria-label="Quick margin presets"
+        aria-expanded={open}
+        className="df-tool-btn"
+        disabled={disabled}
+        title="One-Click Margin Presets"
+        onClick={() => setOpen((p) => !p)}
+      >
+        Margins ▾
+      </button>
+      {open && (
+        <div className="df-dropdown-menu" role="menu">
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              role="menuitem"
+              className="df-dropdown-option"
+              onClick={() => {
+                setOpen(false);
+                onApply(p.vals[0], p.vals[1], p.vals[2], p.vals[3]);
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Toolbar({
   editor,
   hasBridge,
@@ -889,7 +941,9 @@ export function Toolbar({
   onInsertImage,
   onOpenUrl,
   onOpenPageSetup,
+  onApplyMarginPreset,
   onOpenHeaderFooter,
+  onOpenShortcuts,
   onToggleSpellcheck,
   onToggleAutoCorrect,
   onToggleFind,
@@ -1382,6 +1436,7 @@ export function Toolbar({
         >
           <PageSetupIcon />
         </button>
+        <MarginPresetMenu disabled={!editor} onApply={onApplyMarginPreset} />
         <button
           type="button"
           aria-label="Header and Footer"
@@ -1423,6 +1478,15 @@ export function Toolbar({
           onClick={onToggleFind}
         >
           <SearchIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Keyboard Shortcuts"
+          className="df-tool-btn"
+          title="Keyboard Shortcuts (Ctrl+/)"
+          onClick={onOpenShortcuts}
+        >
+          ?
         </button>
       </div>
     </div>

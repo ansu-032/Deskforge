@@ -165,6 +165,20 @@ export interface SheetsBridgeApi extends PywebviewApi {
     updates: Array<{ row: number; col: number; raw: string; value: CellScalar }>,
   ) => Promise<boolean>;
   find_in_large_sheet?: (sheetIdx: number, query: string) => Promise<Array<{ row: number; col: number }>>;
+  apply_large_view?: (
+    sheetIdx: number,
+    query: string,
+    filterCol: number | null,
+    sortCol: number | null,
+    sortAsc: boolean,
+  ) => Promise<{
+    ok: boolean;
+    active?: boolean;
+    rowCount?: number;
+    matchedRows?: number;
+    totalRows?: number;
+    cells?: Record<string, CellData>;
+  }>;
   list_templates?: () => Promise<StarterTemplate[]>;
   save_workbook(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;
   save_workbook_as(workbook_json: WorkbookData): Promise<SaveWorkbookResult>;

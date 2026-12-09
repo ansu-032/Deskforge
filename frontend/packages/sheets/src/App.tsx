@@ -9,10 +9,12 @@ import {
   UpdateStatusControl,
   waitForDesktopApi,
 } from "@deskforge/core-ui";
+import { ChartEditorModal } from "./components/ChartEditorModal";
 import { ColumnFilterPopover, type FilterPopoverState } from "./components/ColumnFilterPopover";
 import { ConditionalFormatModal } from "./components/ConditionalFormatModal";
 import { FindReplaceBar } from "./components/FindReplaceBar";
 import { FormulaBar } from "./components/FormulaBar";
+import { LargeFilterBar } from "./components/LargeFilterBar";
 import { SheetContextMenu, type SheetContextState } from "./components/SheetContextMenu";
 import { ROW_WINDOW_SIZE, SheetGrid } from "./components/SheetGrid";
 import { SheetsToolbar } from "./components/SheetsToolbar";
@@ -103,6 +105,15 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<SheetContextState | null>(null);
   const [filterPopover, setFilterPopover] = useState<FilterPopoverState | null>(null);
   const [cfModalOpen, setCfModalOpen] = useState<boolean>(false);
+  const [editingChart, setEditingChart] = useState<ChartConfig | null>(null);
+  const [largeFilterBusy, setLargeFilterBusy] = useState<boolean>(false);
+  const [largeFilterInfo, setLargeFilterInfo] = useState<{
+    active: boolean;
+    matchedRows: number;
+    totalRows: number;
+    sortCol: number | null;
+    sortAsc: boolean;
+  } | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
@@ -164,6 +175,7 @@ export function App() {
           fetchingChunksRef.current.clear();
           setRowWindowPage(0);
           setWorkbook(prog.workbook);
+          setLargeFilterInfo(null);
           setUndoStack([]);
           setRedoStack([]);
           setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
@@ -436,6 +448,7 @@ export function App() {
     fetchedChunksRef.current.clear();
     fetchingChunksRef.current.clear();
     setRowWindowPage(0);
+    setLargeFilterInfo(null);
     if (loaded.loading_async && apiRef.current) {
       startAsyncProgressPoll(apiRef.current, loaded.file_name);
       return;
@@ -447,6 +460,56 @@ export function App() {
     setRecoveryDraft(loaded.recovery_draft ?? null);
     setIsDirty(false);
   }, [startAsyncProgressPoll]);
+
+  const handleApplyLargeView = useCallback(
+    async (query: string, filterCol: number | null, sortCol: number | null, sortAsc: boolean) => {
+      const sheetsApi = apiRef.current;
+      if (!sheetsApi?.apply_large_view) return;
+      setLargeFilterBusy(true);
+      try {
+        const res = await sheetsApi.apply_large_view(
+          activeSheetIndex,
+          query,
+          filterCol,
+          sortCol,
+          sortAsc,
+        );
+        if (!res.ok) return;
+        fetchedChunksRef.current = new Set(["0:0"]);
+        fetchingChunksRef.current.clear();
+        setRowWindowPage(0);
+        setSelection({ anchor: { row: 0, col: selection.anchor.col }, focus: { row: 0, col: selection.anchor.col } });
+        setWorkbook((prev) => ({
+          ...prev,
+          sheets: prev.sheets.map((s, idx) =>
+            idx === activeSheetIndex
+              ? {
+                  ...s,
+                  rowCount: res.rowCount ?? s.rowCount,
+                  cells: res.cells ?? s.cells,
+                }
+              : s,
+          ),
+        }));
+        if (res.active) {
+          setLargeFilterInfo({
+            active: true,
+            matchedRows: res.matchedRows ?? 0,
+            totalRows: res.totalRows ?? activeSheet.rowCount,
+            sortCol,
+            sortAsc,
+          });
+        } else {
+          setLargeFilterInfo(null);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to filter or sort large dataset.");
+      } finally {
+        setLargeFilterBusy(false);
+      }
+    },
+    [activeSheetIndex, activeSheet.rowCount, selection.anchor.col],
+  );
 
   const handleVisibleRowsChange = useCallback(
     (startRow: number, endRow: number) => {
@@ -943,14 +1006,23 @@ export function App() {
               idx === activeSheetIndex ? { ...s, charts: [...(s.charts ?? []), newChart] } : s,
             );
             commitWorkbook({ ...workbook, sheets: nextSheets });
+            setEditingChart(newChart);
           }}
           onOpenConditionalFormat={() => setCfModalOpen(true)}
-          onSortAsc={() =>
-            commitWorkbook(sortSelectionByColumn(workbookRef.current, activeSheetIndex, selection, true))
-          }
-          onSortDesc={() =>
-            commitWorkbook(sortSelectionByColumn(workbookRef.current, activeSheetIndex, selection, false))
-          }
+          onSortAsc={() => {
+            if (activeSheet.isLargePaged) {
+              void handleApplyLargeView("", null, selection.anchor.col, true);
+              return;
+            }
+            commitWorkbook(sortSelectionByColumn(workbookRef.current, activeSheetIndex, selection, true));
+          }}
+          onSortDesc={() => {
+            if (activeSheet.isLargePaged) {
+              void handleApplyLargeView("", null, selection.anchor.col, false);
+              return;
+            }
+            commitWorkbook(sortSelectionByColumn(workbookRef.current, activeSheetIndex, selection, false));
+          }}
           onInsertRow={() =>
             commitWorkbook(insertRowAt(workbookRef.current, activeSheetIndex, normSel.minRow))
           }
@@ -996,6 +1068,17 @@ export function App() {
           }}
           onClose={() => setFindOpen(false)}
         />
+
+        {activeSheet.isLargePaged && (
+          <LargeFilterBar
+            sheet={activeSheet}
+            activeCol={selection.anchor.col}
+            activeFilterInfo={largeFilterInfo}
+            busy={largeFilterBusy}
+            onApply={(q, fCol, sCol, sAsc) => void handleApplyLargeView(q, fCol, sCol, sAsc)}
+            onClear={() => void handleApplyLargeView("", null, null, true)}
+          />
+        )}
 
         {recoveryDraft && (
           <div className="df-recovery-banner" role="status">
@@ -1100,6 +1183,7 @@ export function App() {
             );
             commitWorkbook({ ...workbook, sheets: nextSheets }, false);
           }}
+          onEditChart={(chart) => setEditingChart(chart)}
           onDeleteChart={(chartId) => {
             const nextSheets = workbook.sheets.map((s, idx) =>
               idx === activeSheetIndex
@@ -1168,6 +1252,33 @@ export function App() {
         onClose={() => setCfModalOpen(false)}
       />
 
+      <ChartEditorModal
+        chart={editingChart}
+        sheet={activeSheet}
+        selectionRangeText={
+          normSel.maxRow > normSel.minRow
+            ? `${formatCellRef(normSel.minRow, normSel.minCol)}:${formatCellRef(normSel.maxRow, normSel.maxCol)}`
+            : editingChart?.dataRange ?? "A1:C5"
+        }
+        onSave={(updated) => {
+          const nextSheets = workbook.sheets.map((s, idx) =>
+            idx === activeSheetIndex
+              ? { ...s, charts: (s.charts ?? []).map((c) => (c.id === updated.id ? updated : c)) }
+              : s,
+          );
+          commitWorkbook({ ...workbook, sheets: nextSheets });
+        }}
+        onDelete={(chartId) => {
+          const nextSheets = workbook.sheets.map((s, idx) =>
+            idx === activeSheetIndex
+              ? { ...s, charts: (s.charts ?? []).filter((c) => c.id !== chartId) }
+              : s,
+          );
+          commitWorkbook({ ...workbook, sheets: nextSheets });
+        }}
+        onClose={() => setEditingChart(null)}
+      />
+
       <PrivacyNoticeModal
         open={privacyModalOpen}
         defaultCheckUpdates={checkUpdatesEnabled}
@@ -1190,6 +1301,7 @@ export function App() {
           fetchedChunksRef.current.clear();
           fetchingChunksRef.current.clear();
           setRowWindowPage(0);
+          setLargeFilterInfo(null);
           setWorkbook((prev) => ({ ...prev, activeSheetIndex: idx }));
           setSelection({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
         }}

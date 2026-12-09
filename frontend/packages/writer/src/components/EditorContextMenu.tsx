@@ -2,6 +2,16 @@ import { useEffect, useRef } from "react";
 import type { Editor } from "@tiptap/react";
 import { CELL_SHADING_SWATCHES } from "./TableBar";
 
+const CELL_TEXT_SWATCHES: { label: string; value: string | null }[] = [
+  { label: "Default", value: null },
+  { label: "Dark Slate", value: "#0f172a" },
+  { label: "Navy Blue", value: "#1e3a8a" },
+  { label: "Forest Green", value: "#15803d" },
+  { label: "Amber", value: "#b45309" },
+  { label: "Crimson", value: "#be123c" },
+  { label: "White", value: "#ffffff" },
+];
+
 export interface ContextMenuState {
   x: number;
   y: number;
@@ -56,8 +66,8 @@ export function EditorContextMenu({
   const hasSelection = to > from;
   const selectedText = hasSelection ? editor.state.doc.textBetween(from, to, "\n") : "";
 
-  const menuWidth = 204;
-  const approxHeight = menu.inTable ? 430 : 156;
+  const menuWidth = 224;
+  const approxHeight = menu.inTable ? 485 : 168;
   const left = Math.max(8, Math.min(menu.x, window.innerWidth - menuWidth - 8));
   const top = Math.max(8, Math.min(menu.y, window.innerHeight - approxHeight - 8));
 
@@ -103,6 +113,35 @@ export function EditorContextMenu({
 
   function runAction(action: () => void) {
     action();
+    onClose();
+  }
+
+  function applyCellFontColor(color: string | null) {
+    if (!editor) return;
+    if (!hasSelection && menu?.inTable) {
+      const { $from } = editor.state.selection;
+      for (let depth = $from.depth; depth > 0; depth -= 1) {
+        const node = $from.node(depth);
+        if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
+          const cellStart = $from.start(depth);
+          const cellEnd = $from.end(depth);
+          const chain = editor.chain().focus().setTextSelection({ from: cellStart, to: cellEnd });
+          if (color === null) {
+            chain.unsetColor().setTextSelection($from.pos).run();
+          } else {
+            chain.setColor(color).setTextSelection($from.pos).run();
+          }
+          onClose();
+          return;
+        }
+      }
+    }
+    const chain = editor.chain().focus();
+    if (color === null) {
+      chain.unsetColor().run();
+    } else {
+      chain.setColor(color).run();
+    }
     onClose();
   }
 
@@ -226,6 +265,26 @@ export function EditorContextMenu({
                   }
                 >
                   {swatch.value === null ? "×" : ""}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="df-context-swatch-row" aria-label="Cell Text Color">
+            <span className="df-context-swatch-label">Text</span>
+            <div className="df-context-swatches">
+              {CELL_TEXT_SWATCHES.map((swatch) => (
+                <button
+                  key={swatch.label}
+                  type="button"
+                  title={`Text color: ${swatch.label}`}
+                  className="df-swatch-btn df-swatch-btn-sm"
+                  style={{
+                    backgroundColor: swatch.value ?? "var(--df-page-surface)",
+                    color: swatch.value === null ? "var(--df-text)" : swatch.value === "#ffffff" ? "#0f172a" : "#ffffff",
+                  }}
+                  onClick={() => applyCellFontColor(swatch.value)}
+                >
+                  {swatch.value === null ? "A" : ""}
                 </button>
               ))}
             </div>
