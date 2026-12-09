@@ -35,12 +35,12 @@ install_home() {
 Version=1.0
 Type=Application
 Name=Deskforge
-Comment=Open local documents, spreadsheets, and presentations offline
+Comment=Free offline Microsoft Office suite for Word, Excel, and PowerPoint files
 Exec=${VENV_BIN}/python3 -m deskforge_home.main %u
 Icon=deskforge
 Terminal=false
 Categories=Office;
-Keywords=deskforge;office;word;excel;powerpoint;docs;sheets;slides;docx;xlsx;pptx;
+Keywords=deskforge;office;microsoft office;libreoffice;word;excel;powerpoint;docs;sheets;slides;docx;xlsx;csv;pptx;pdf;resume;invoice;budget;
 StartupNotify=true
 StartupWMClass=deskforge-home
 EOF
@@ -59,11 +59,12 @@ install_writer() {
 Version=1.0
 Type=Application
 Name=Deskforge Writer
-Comment=Create and edit documents offline (.docx, .txt, .md, and PDF)
+Comment=Free offline Word processor & document editor (.docx, .txt, .md, PDF)
 Exec=${VENV_BIN}/python3 -m deskforge_writer.main %f
 Icon=deskforge-writer
 Terminal=false
 Categories=Office;WordProcessor;
+Keywords=word;microsoft word;docs;docx;writer;document;editor;office;resume;letter;invoice;report;markdown;pdf;text;
 MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/plain;text/markdown;
 StartupNotify=true
 StartupWMClass=deskforge-writer
@@ -83,11 +84,12 @@ install_sheets() {
 Version=1.0
 Type=Application
 Name=Deskforge Sheets
-Comment=Edit spreadsheets and formulas offline (.xlsx, .csv, and PDF)
+Comment=Free offline Excel & CSV spreadsheet app with formulas and charts (.xlsx, .csv, PDF)
 Exec=${VENV_BIN}/python3 -m deskforge_sheets.main %f
 Icon=deskforge-sheets
 Terminal=false
 Categories=Office;Spreadsheet;
+Keywords=excel;microsoft excel;sheets;xlsx;csv;spreadsheet;workbook;formulas;charts;budget;invoice;payroll;office;pdf;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;
 StartupNotify=true
 StartupWMClass=deskforge-sheets
@@ -107,11 +109,12 @@ install_slides() {
 Version=1.0
 Type=Application
 Name=Deskforge Slides
-Comment=Create and edit presentations offline (.pptx and PDF)
+Comment=Free offline PowerPoint & presentation maker (.pptx and PDF)
 Exec=${VENV_BIN}/python3 -m deskforge_slides.main %f
 Icon=deskforge-slides
 Terminal=false
 Categories=Office;Presentation;
+Keywords=powerpoint;microsoft powerpoint;slides;pptx;presentation;deck;keynote;slideshow;pitch;office;pdf;
 MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;
 StartupNotify=true
 StartupWMClass=deskforge-slides

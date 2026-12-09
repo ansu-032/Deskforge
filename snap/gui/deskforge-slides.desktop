@@ -2,12 +2,12 @@
 Version=1.0
 Type=Application
 Name=Deskforge Slides
-Comment=Create and edit presentations offline (.pptx and PDF)
+Comment=Free offline PowerPoint & presentation maker (.pptx and PDF)
 Exec=deskforge.deskforge-slides %f
 Icon=${SNAP}/meta/gui/deskforge-slides.svg
 Terminal=false
 Categories=Office;Presentation;
-Keywords=powerpoint;slides;pptx;presentation;deck;keynote;office;pdf;
+Keywords=powerpoint;microsoft powerpoint;slides;pptx;presentation;deck;keynote;slideshow;pitch;office;pdf;
 MimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;
 StartupNotify=true
 StartupWMClass=deskforge-slides

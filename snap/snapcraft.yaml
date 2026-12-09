@@ -1,28 +1,47 @@
 name: deskforge
-title: Deskforge
-version: "1.0.1"
+title: "Deskforge: Word, Excel & Slides"
+version: "1.1.0"
 base: core24
-summary: "Offline Office Suite: Word (.docx), Excel (.xlsx), PowerPoint (.pptx)"
+summary: "Free Offline Word, Excel & PowerPoint: Documents, Spreadsheets & Slides"
 description: |
-  Deskforge is a fast, 100% offline desktop office suite for Ubuntu and Linux —
-  a lightweight local alternative to Microsoft Word, Excel, PowerPoint, Google
-  Docs, Sheets, and Slides without cloud accounts, telemetry, or subscriptions.
+  Looking for a free, fast Microsoft Word, Excel, and PowerPoint for Ubuntu and
+  Linux? Deskforge is a simple, 100% offline Office suite for everyday work —
+  open, edit, and create Word documents (.docx), Excel spreadsheets (.xlsx,
+  .csv), and PowerPoint slides (.pptx) with zero sign-in, zero internet, and
+  zero monthly fees.
 
-  Included applications:
-  - Deskforge Home: Unified local launcher hub for recent files and starter
-    templates across Writer, Sheets, and Slides.
-  - Deskforge Writer (Word & Markdown Editor): Multi-page .docx, .txt, .md, and
-    PDF documents with tables, image cropping/filters, spellcheck, AutoCorrect,
-    headers/footers, and checklists.
-  - Deskforge Sheets (Excel & CSV Editor): .xlsx, .csv, and PDF spreadsheets —
-    including large 1M+ row datasets — with formulas, bar/line/pie charts,
-    conditional formatting, borders, auto-filter, freeze panes, and sorting.
-  - Deskforge Slides (PowerPoint Presentation Editor): Create and edit .pptx
-    and PDF slide decks with shapes, tables, images, slide themes, speaker notes,
-    Grid Sorter view, slide transitions, and fullscreen Present mode.
+  Everything you get in one simple app bundle:
 
-  Built for speed and privacy: every document, workbook, presentation, and
-  recovery draft stays strictly on your local computer, with light and dark modes.
+  - Deskforge Writer (Word & Document Editor):
+    Create, open, edit, and save Microsoft Word (.docx) files, open text
+    (.txt) and Markdown (.md) files, and export cleanly as PDF. Comes with
+    10 ready-to-use formats including Resume, Project Report, Formal Letter,
+    Client Invoice, Meeting Notes, Proposal, Research Paper, SOP, and
+    Newsletter — complete with tables, images, one-click page margins,
+    spellcheck, and headers/footers.
+
+  - Deskforge Sheets (Excel & CSV Spreadsheet App):
+    Work smoothly with small or huge Excel (.xlsx) and CSV files — even files
+    with 1,000,000+ rows open quickly with built-in search, filter, and sort.
+    Includes Excel formulas (SUM, AVERAGE, IF, COUNTIF, SUMIF, VLOOKUP), a
+    visual Bar/Line/Pie Chart Editor, cell colors, borders, freeze rows, and 10
+    ready-to-use workbook formats (Monthly Budget, Expense Ledger, Invoice,
+    Sales Dashboard, Inventory, Gradebook, Project Tracker, Payroll, and Loan
+    EMI Calculator).
+
+  - Deskforge Slides (PowerPoint & Presentation Maker):
+    Create and edit .pptx presentations and export slides to PDF. Includes 9
+    design themes, 8 multi-slide starter decks (Pitch Deck, Project Update,
+    Quarterly Business Review, Course Lecture, Product Launch, Case Study, and
+    Workshop), shapes, tables, speaker notes, slide grid view, transitions, and
+    fullscreen Present mode with a laser pointer.
+
+  - Deskforge Home (Quick Launcher):
+    Find your recent files in one place or start immediately from 25+
+    ready-made templates organized clearly into Writer, Sheets, and Slides.
+
+  100% private and offline: all your files, drafts, and settings stay strictly
+  on your computer, with both Light and Dark themes built in.
 grade: stable
 confinement: strict
 license: GPL-3.0-or-later
